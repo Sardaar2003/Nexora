@@ -1,0 +1,1548 @@
+import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  Landmark,
+  PieChart,
+  AlertTriangle,
+  FileText,
+  CheckCircle2,
+  ArrowRight,
+  ArrowLeft,
+  ShieldCheck,
+  AlertCircle,
+  ShoppingCart,
+  Settings,
+  Eye,
+  EyeOff,
+  Lock,
+  Plus,
+  Trash2,
+  Package,
+  Edit2,
+  Save,
+  X,
+  KeyRound,
+  Check,
+  Ban,
+  ListFilter,
+  RotateCcw,
+  Terminal,
+  Send,
+  Loader2,
+  XCircle,
+  Info,
+  Globe,
+} from 'lucide-react';
+import { Card } from '../../components/ui/Card';
+import { Button } from '../../components/ui/Button';
+import { Badge } from '../../components/ui/Badge';
+import { Input } from '../../components/ui/Input';
+import { CustomSelect } from '../../components/ui/CustomSelect';
+import { Modal } from '../../components/ui/Modal';
+import { NoticeModal } from '../../components/ui/NoticeModal';
+import { OrderTypePluginInfo, ProductCatalogItem } from '../../types';
+import { api } from '../../utils/api';
+import { useAuth } from '../../context/AuthContext';
+
+const ICON_MAP: Record<string, any> = {
+  Landmark,
+  PieChart,
+  AlertTriangle,
+  FileText,
+  ShoppingCart,
+};
+
+function isValidLuhnClient(cardNumber: string): boolean {
+  const digits = cardNumber.replace(/\D/g, '');
+  if (!digits || digits.length < 13 || digits.length > 19) return false;
+  let sum = 0;
+  let shouldDouble = false;
+  for (let i = digits.length - 1; i >= 0; i--) {
+    let digit = parseInt(digits.charAt(i), 10);
+    if (shouldDouble) {
+      digit *= 2;
+      if (digit > 9) digit -= 9;
+    }
+    sum += digit;
+    shouldDouble = !shouldDouble;
+  }
+  return sum % 10 === 0;
+}
+
+function isValidABARoutingClient(routing: string): boolean {
+  const digits = routing.replace(/\D/g, '');
+  if (digits.length !== 9) return false;
+  const d = digits.split('').map((n) => parseInt(n, 10));
+  const checksum = (3 * (d[0] + d[3] + d[6]) + 7 * (d[1] + d[4] + d[7]) + 1 * (d[2] + d[5] + d[8])) % 10;
+  return checksum === 0;
+}
+
+function detectCardBrandClient(cardNumber: string): 'VS' | 'MC' | 'DS' | 'AX' | 'UNKNOWN' {
+  const digits = cardNumber.replace(/\D/g, '');
+  if (/^4/.test(digits)) return 'VS';
+  if (/^(5[1-5]|2[2-7])/.test(digits)) return 'MC';
+  if (/^(6011|65|64[4-9])/.test(digits)) return 'DS';
+  if (/^3[47]/.test(digits)) return 'AX';
+  return 'UNKNOWN';
+}
+
+interface StreamLog {
+  id: string;
+  text: string;
+  type: 'info' | 'shield' | 'gateway' | 'success' | 'warn' | 'error';
+  timestamp: string;
+}
+
+export const OrderSubmitPage: React.FC = () => {
+  const { user } = useAuth();
+  const [orderTypes, setOrderTypes] = useState<OrderTypePluginInfo[]>([]);
+  const [selectedType, setSelectedType] = useState<OrderTypePluginInfo | null>(null);
+  const [formData, setFormData] = useState<Record<string, any>>({});
+  const [selectedProductId, setSelectedProductId] = useState<string>('');
+  const [customerReference, setCustomerReference] = useState(`REF-${Date.now().toString().slice(-6)}`);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [step, setStep] = useState<'SELECT' | 'FORM' | 'RESULT'>('SELECT');
+  const [loading, setLoading] = useState(false);
+  const [resultOrder, setResultOrder] = useState<any>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  // Custom Feature Alert Modal State
+  const [notice, setNotice] = useState<{ isOpen: boolean; title?: string; message: string }>({
+    isOpen: false,
+    message: '',
+  });
+
+  // Execution Stream Modal State
+  const [showSubmitModal, setShowSubmitModal] = useState(false);
+  const [modalPhase, setModalPhase] = useState<'CONFIRM' | 'STREAM' | 'COMPLETE'>('CONFIRM');
+  const [streamLogs, setStreamLogs] = useState<StreamLog[]>([]);
+
+  // Admin Customization Modal State
+  const [showConfigModal, setShowConfigModal] = useState(false);
+  const [configPlugin, setConfigPlugin] = useState<OrderTypePluginInfo | null>(null);
+  const [disabledFieldList, setDisabledFieldList] = useState<string[]>([]);
+  const [fixedFieldsState, setFixedFieldsState] = useState<Record<string, string>>({
+    SOURCEID: 'GGS',
+    COMPANYID: '233',
+  });
+  const [disabledOptionsState, setDisabledOptionsState] = useState<Record<string, string[]>>({});
+  const [productsState, setProductsState] = useState<ProductCatalogItem[]>([]);
+  const [savingConfig, setSavingConfig] = useState(false);
+
+  // Dynamic Fixate New Field State
+  const [newFixedFieldName, setNewFixedFieldName] = useState<string>('');
+  const [newFixedFieldValue, setNewFixedFieldValue] = useState<string>('');
+
+  // Product Editing State
+  const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const [editProductDraft, setEditProductDraft] = useState({ name: '', prodId: '', promoId: '' });
+
+  // New Product Draft State for Admin
+  const [newProduct, setNewProduct] = useState({ name: '', prodId: '', promoId: '' });
+  const [adminTab, setAdminTab] = useState<'PRODUCTS' | 'FIXED' | 'OPTIONS' | 'FIELDS'>('PRODUCTS');
+  const [selectedOptionFieldName, setSelectedOptionFieldName] = useState<string>('PAYMETHOD');
+
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    fetchOrderTypes();
+  }, []);
+
+  const fetchOrderTypes = async () => {
+    try {
+      const res: any = await api.get('/order-types');
+      const list = res.data || [];
+      setOrderTypes(list);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const initFormForPlugin = (plugin: OrderTypePluginInfo) => {
+    if (plugin.typeId === 'TYPE_IMPORT_SALE') {
+      const uniqueUUID = crypto.randomUUID();
+      const fixedMap = plugin.fixedFields || { SOURCEID: 'GGS', COMPANYID: '233' };
+
+      const enabledProds = plugin.products?.filter((p) => p.enabled) || [];
+      const defaultProd = enabledProds.length > 0 ? enabledProds[0] : null;
+
+      setSelectedProductId(defaultProd ? defaultProd.id : '');
+
+      setFormData({
+        TRACKINGID: uniqueUUID,
+        PRODID: defaultProd ? defaultProd.prodId : 'HLTH',
+        PROMOID: defaultProd ? defaultProd.promoId : 'HLTH790',
+        BILLCOUNTRY: 'US',
+        ORDERSOURCE: 'API',
+        ...fixedMap,
+      });
+    } else {
+      setFormData(plugin.fixedFields || {});
+    }
+
+    setCustomerReference(`REF-${Date.now().toString().slice(-6)}`);
+    setErrors({});
+    setSubmitError(null);
+  };
+
+  const handleSelectType = (plugin: OrderTypePluginInfo) => {
+    setSelectedType(plugin);
+    initFormForPlugin(plugin);
+    setStep('FORM');
+  };
+
+  const handleClearForm = () => {
+    if (!selectedType) return;
+    initFormForPlugin(selectedType);
+  };
+
+  const handleProductSelect = (productId: string) => {
+    setSelectedProductId(productId);
+    const prod = selectedType?.products?.find((p) => p.id === productId);
+    if (prod) {
+      setFormData((prev) => ({
+        ...prev,
+        PRODID: prod.prodId,
+        PROMOID: prod.promoId,
+      }));
+    }
+  };
+
+  const handleInputChange = (name: string, value: any) => {
+    const isFixedField = selectedType?.fixedFields && name in selectedType.fixedFields;
+    if ((name === 'TRACKINGID' || isFixedField || ['PRODID', 'PROMOID'].includes(name)) && selectedType?.typeId === 'TYPE_IMPORT_SALE') {
+      return;
+    }
+
+    setFormData((prev) => ({ ...prev, [name]: value }));
+    if (errors[name]) {
+      setErrors((prev) => {
+        const copy = { ...prev };
+        delete copy[name];
+        return copy;
+      });
+    }
+  };
+
+  const validateForm = () => {
+    if (!selectedType) return false;
+    const newErrors: Record<string, string> = {};
+
+    selectedType.formSchema.forEach((field: any) => {
+      if (field.disabled) return;
+
+      const val = formData[field.name];
+      if (field.required && (val === undefined || val === null || String(val).trim() === '')) {
+        newErrors[field.name] = `${field.label} is required.`;
+      }
+    });
+
+    if (selectedType.typeId === 'TYPE_IMPORT_SALE') {
+      const paymethod = formData.PAYMETHOD;
+
+      if (paymethod === 'CH') {
+        if (formData.ROUTENUM && !isValidABARoutingClient(formData.ROUTENUM)) {
+          newErrors.ROUTENUM = 'Invalid Routing Number. Failed Federal Reserve 9-digit checksum.';
+        }
+      } else if (['VS', 'MC', 'DS', 'AX'].includes(paymethod)) {
+        if (formData.CREDNUM) {
+          if (!isValidLuhnClient(formData.CREDNUM)) {
+            newErrors.CREDNUM = 'Invalid Credit Card Number. Failed Luhn checksum validation algorithm.';
+          } else {
+            const detected = detectCardBrandClient(formData.CREDNUM);
+            if (detected !== 'UNKNOWN' && detected !== paymethod) {
+              newErrors.CREDNUM = `Card prefix matches ${detected}, but selected Payment Method is ${paymethod}. Please align Payment Method with card type.`;
+            }
+          }
+        }
+      }
+    }
+
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  };
+
+  const handleOpenSubmitConfirmation = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (validateForm()) {
+      setModalPhase('CONFIRM');
+      setStreamLogs([]);
+      setShowSubmitModal(true);
+    }
+  };
+
+  const addStreamLog = (text: string, type: 'info' | 'shield' | 'gateway' | 'success' | 'warn' | 'error' = 'info') => {
+    const log: StreamLog = {
+      id: Math.random().toString(36).substring(2, 9),
+      text,
+      type,
+      timestamp: new Date().toLocaleTimeString(),
+    };
+    setStreamLogs((prev) => [...prev, log]);
+  };
+
+  const handleExecuteOrderStream = async () => {
+    if (!selectedType) return;
+    setModalPhase('STREAM');
+    setLoading(true);
+    setSubmitError(null);
+
+    const idempotencyKey = `IDEM-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+
+    try {
+      addStreamLog(`Initializing payload parameters for ${selectedType.name}...`, 'info');
+      await new Promise((r) => setTimeout(r, 350));
+
+      addStreamLog(`Validating client-side checksums & sensitive masking rules...`, 'shield');
+      await new Promise((r) => setTimeout(r, 400));
+
+      addStreamLog(`Connecting to upstream API gateway (https://api.boilfrog.com/oms/xml-proxy/importSale)...`, 'gateway');
+      await new Promise((r) => setTimeout(r, 450));
+
+      const res: any = await api.post(
+        '/orders',
+        {
+          orderType: selectedType.typeId,
+          payload: formData,
+          customerReference,
+        },
+        {
+          headers: {
+            'idempotency-key': idempotencyKey,
+          },
+        }
+      );
+
+      const orderData = res.data;
+      const gatewayReqId = orderData.executionDetails?.requestId || 'req-boilfrog-proxy';
+      const gatewayStatus = orderData.status;
+
+      addStreamLog(`Response received from upstream gateway! [RequestId: ${gatewayReqId}]`, 'success');
+      await new Promise((r) => setTimeout(r, 350));
+
+      if (gatewayStatus === 'SUCCESS') {
+        addStreamLog(`Order execution finalized: APPROVED & Logged in MongoDB database!`, 'success');
+      } else if (gatewayStatus === 'DECLINED') {
+        addStreamLog(`Order execution finalized: DECLINED by gateway. Saved audit trail.`, 'warn');
+      } else if (gatewayStatus === 'VIOLATED') {
+        addStreamLog(`Order execution finalized: VIOLATED! Duplicate record execution is strictly prohibited.`, 'error');
+      } else {
+        addStreamLog(`Order execution finalized: FAILED. Saved error details in audit log.`, 'error');
+      }
+
+      setResultOrder(orderData);
+      setModalPhase('COMPLETE');
+    } catch (err: any) {
+      const errMsg = err.message || 'Order submission failed.';
+      addStreamLog(`Error hitting API server: ${errMsg}`, 'error');
+      setSubmitError(errMsg);
+      if (err.fields) {
+        setErrors(err.fields);
+      }
+      setModalPhase('COMPLETE');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleFinishStreamToResult = () => {
+    setShowSubmitModal(false);
+    if (resultOrder) {
+      setStep('RESULT');
+    }
+  };
+
+  const handleOpenConfigModal = (plugin: OrderTypePluginInfo, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setConfigPlugin(plugin);
+
+    const currentDisabled = plugin.formSchema
+      .filter((f: any) => f.disabled && !f.required && f.name !== 'TRACKINGID')
+      .map((f: any) => f.name);
+
+    setDisabledFieldList(currentDisabled);
+    setFixedFieldsState(plugin.fixedFields || { SOURCEID: 'GGS', COMPANYID: '233' });
+    setDisabledOptionsState(plugin.disabledOptions || {});
+    setProductsState(plugin.products || [
+      { id: 'prod-1', name: 'Doc Wellness', prodId: 'HLTH', promoId: 'HLTH790', enabled: true },
+      { id: 'prod-2', name: 'NoIdTheft', prodId: 'PROT', promoId: 'PROT995', enabled: true },
+    ]);
+
+    const selectFields = plugin.formSchema.filter((f: any) => f.type === 'select' && f.options?.length);
+    if (selectFields.length > 0) {
+      setSelectedOptionFieldName(selectFields[0].name);
+    }
+
+    setEditingProductId(null);
+    setNewFixedFieldName('');
+    setNewFixedFieldValue('');
+    setShowConfigModal(true);
+  };
+
+  const handleToggleFieldDisabled = (fieldName: string) => {
+    const field = configPlugin?.formSchema.find((f: any) => f.name === fieldName);
+    if (field?.required || fieldName === 'TRACKINGID') return;
+
+    setDisabledFieldList((prev) =>
+      prev.includes(fieldName) ? prev.filter((name) => name !== fieldName) : [...prev, fieldName]
+    );
+  };
+
+  const handleToggleOptionDisabled = (fieldName: string, optionValue: string) => {
+    setDisabledOptionsState((prev) => {
+      const currentList = prev[fieldName] || [];
+      const updated = currentList.includes(optionValue)
+        ? currentList.filter((v) => v !== optionValue)
+        : [...currentList, optionValue];
+
+      return {
+        ...prev,
+        [fieldName]: updated,
+      };
+    });
+  };
+
+  const handleToggleProductEnabled = (productId: string) => {
+    setProductsState((prev) =>
+      prev.map((p) => (p.id === productId ? { ...p, enabled: !p.enabled } : p))
+    );
+  };
+
+  const handleStartEditProduct = (prod: ProductCatalogItem) => {
+    setEditingProductId(prod.id);
+    setEditProductDraft({ name: prod.name, prodId: prod.prodId, promoId: prod.promoId });
+  };
+
+  const handleSaveEditProduct = (productId: string) => {
+    if (!editProductDraft.name || !editProductDraft.prodId || !editProductDraft.promoId) return;
+
+    setProductsState((prev) =>
+      prev.map((p) =>
+        p.id === productId
+          ? {
+              ...p,
+              name: editProductDraft.name.trim(),
+              prodId: editProductDraft.prodId.toUpperCase().trim(),
+              promoId: editProductDraft.promoId.toUpperCase().trim(),
+            }
+          : p
+      )
+    );
+    setEditingProductId(null);
+  };
+
+  const handleRemoveProduct = (productId: string) => {
+    setProductsState((prev) => prev.filter((p) => p.id !== productId));
+    if (editingProductId === productId) setEditingProductId(null);
+  };
+
+  const handleAddProduct = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newProduct.name || !newProduct.prodId || !newProduct.promoId) return;
+
+    const created: ProductCatalogItem = {
+      id: `prod-${Date.now()}`,
+      name: newProduct.name.trim(),
+      prodId: newProduct.prodId.toUpperCase().trim(),
+      promoId: newProduct.promoId.toUpperCase().trim(),
+      enabled: true,
+    };
+
+    setProductsState((prev) => [...prev, created]);
+    setNewProduct({ name: '', prodId: '', promoId: '' });
+  };
+
+  const handleUpdateFixedFieldValue = (fieldName: string, value: string) => {
+    setFixedFieldsState((prev) => ({
+      ...prev,
+      [fieldName]: value,
+    }));
+  };
+
+  const handleRemoveFixedField = (fieldName: string) => {
+    setFixedFieldsState((prev) => {
+      const copy = { ...prev };
+      delete copy[fieldName];
+      return copy;
+    });
+  };
+
+  const handleAddFixedField = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newFixedFieldName || !newFixedFieldValue) return;
+
+    setFixedFieldsState((prev) => ({
+      ...prev,
+      [newFixedFieldName]: newFixedFieldValue.trim(),
+    }));
+    setNewFixedFieldName('');
+    setNewFixedFieldValue('');
+  };
+
+  const handleSaveFieldConfig = async () => {
+    if (!configPlugin) return;
+    setSavingConfig(true);
+    try {
+      await api.patch(`/order-types/${configPlugin.typeId}/fields`, {
+        disabledFields: disabledFieldList,
+        fixedFields: fixedFieldsState,
+        disabledOptions: disabledOptionsState,
+        products: productsState,
+      });
+      setShowConfigModal(false);
+      await fetchOrderTypes();
+
+      if (selectedType && selectedType.typeId === configPlugin.typeId) {
+        const updated = orderTypes.find((p) => p.typeId === configPlugin.typeId);
+        if (updated) {
+          setSelectedType(updated);
+          setFormData((prev) => ({ ...prev, ...fixedFieldsState }));
+        }
+      }
+    } catch (err: any) {
+      setNotice({
+        isOpen: true,
+        title: 'Form Configuration Feature Issue',
+        message: err.message || 'Failed to update field settings. Please try again.',
+      });
+    } finally {
+      setSavingConfig(false);
+    }
+  };
+
+  const activeStep = (() => {
+    if (modalPhase === 'CONFIRM') return -1;
+    const count = streamLogs.length;
+    if (count <= 1) return 0;
+    if (count === 2) return 1;
+    if (count === 3) return 2;
+    if (count === 4) return 3;
+    return 4;
+  })();
+
+  return (
+    <div className="max-w-4xl mx-auto space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-black text-slate-900 dark:text-slate-100">
+            Submit Execution Order
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-dark-muted mt-1">
+            Select an order workflow type to load its dedicated form schema, validation, and integration adapter.
+          </p>
+        </div>
+      </div>
+
+      {/* STEP 1: Select Order Type */}
+      {step === 'SELECT' && (
+        <div className="grid grid-cols-1 gap-4">
+          {orderTypes.map((plugin) => {
+            const IconComponent = ICON_MAP[plugin.icon] || FileText;
+            const disabledCount = plugin.formSchema.filter((f: any) => f.disabled).length;
+            const activeProducts = plugin.products?.filter((p) => p.enabled) || [];
+            const fixedKeys = Object.keys(plugin.fixedFields || {});
+
+            return (
+              <div
+                key={plugin.typeId}
+                onClick={() => handleSelectType(plugin)}
+                className="bg-white dark:bg-dark-card border border-slate-200 dark:border-dark-border hover:border-brand-500 dark:hover:border-brand-500 p-6 rounded-2xl cursor-pointer transition-all duration-200 shadow-sm hover:shadow-xl group flex flex-col justify-between relative"
+              >
+                <div>
+                  <div className="flex items-center justify-between">
+                    <div className="w-12 h-12 rounded-xl bg-brand-500/10 text-brand-500 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
+                      <IconComponent className="w-6 h-6" />
+                    </div>
+                    {user?.role === 'ADMIN' && (
+                      <button
+                        onClick={(e) => handleOpenConfigModal(plugin, e)}
+                        className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-brand-500 hover:text-white transition-colors flex items-center space-x-1.5 shadow-2xs"
+                        title="Configure Products, Fixed Fields, Options & Form Schema (Admin Only)"
+                      >
+                        <Settings className="w-4 h-4" />
+                        <span>Manage Form & Options</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="text-xs font-semibold text-brand-400 uppercase tracking-wider">{plugin.category}</div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white mt-1 group-hover:text-brand-500 transition-colors">
+                    {plugin.name}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-dark-muted mt-2 leading-relaxed">
+                    {plugin.description}
+                  </p>
+
+                  {/* Badges Info */}
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <span className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 flex items-center space-x-1">
+                      <Package className="w-3.5 h-3.5" />
+                      <span>{activeProducts.length} Active Product{activeProducts.length !== 1 ? 's' : ''}</span>
+                    </span>
+                    <span className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 flex items-center space-x-1">
+                      <Lock className="w-3 h-3" />
+                      <span>{fixedKeys.length} Fixed Field{fixedKeys.length !== 1 ? 's' : ''} ({fixedKeys.join(', ') || 'None'})</span>
+                    </span>
+                    {disabledCount > 0 && (
+                      <span className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500/10 text-amber-500 border border-amber-500/20">
+                        {disabledCount} field{disabledCount > 1 ? 's' : ''} disabled
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs font-semibold text-brand-500">
+                  <span>Open Submission Form</span>
+                  <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* STEP 2: Form Input */}
+      {step === 'FORM' && selectedType && (
+        <Card title={selectedType.name} subtitle={selectedType.description}>
+          {submitError && (
+            <div className="mb-6 p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs flex items-center space-x-2">
+              <AlertCircle className="w-4 h-4 flex-shrink-0" />
+              <span>{submitError}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleOpenSubmitConfirmation} className="space-y-6">
+            <Input
+              label="Customer / Order Reference"
+              value={customerReference}
+              onChange={(e) => setCustomerReference(e.target.value)}
+              required
+            />
+
+            {/* Interactive Visual Product Selector */}
+            {selectedType.typeId === 'TYPE_IMPORT_SALE' && (
+              <div className="space-y-3">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
+                  Select Product Package <span className="text-rose-500">*</span>
+                </label>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  {selectedType.products
+                    ?.filter((p) => p.enabled)
+                    .map((prod) => {
+                      const isSelected = selectedProductId === prod.id;
+
+                      return (
+                        <div
+                          key={prod.id}
+                          onClick={() => handleProductSelect(prod.id)}
+                          className={`p-4 rounded-2xl border cursor-pointer transition-all duration-200 flex flex-col justify-between space-y-3 relative group ${
+                            isSelected
+                              ? 'bg-brand-500/10 border-brand-500 dark:border-brand-500 ring-2 ring-brand-500/20 shadow-md'
+                              : 'bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between">
+                            <div className="flex items-center space-x-3">
+                              <div
+                                className={`w-9 h-9 rounded-xl flex items-center justify-center transition-colors ${
+                                  isSelected
+                                    ? 'bg-brand-500 text-white'
+                                    : 'bg-slate-100 dark:bg-slate-900 text-slate-400 group-hover:text-slate-200'
+                                }`}
+                              >
+                                <Package className="w-5 h-5" />
+                              </div>
+                              <div>
+                                <h4 className="font-bold text-slate-900 dark:text-white text-xs">{prod.name}</h4>
+                                <span className="text-[10px] text-slate-400">Package Identifier</span>
+                              </div>
+                            </div>
+
+                            <div
+                              className={`w-5 h-5 rounded-full border flex items-center justify-center transition-all ${
+                                isSelected
+                                  ? 'border-brand-500 bg-brand-500 text-white scale-110'
+                                  : 'border-slate-300 dark:border-slate-700'
+                              }`}
+                            >
+                              {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center space-x-2 text-[10px] font-mono pt-1">
+                            <span className="bg-slate-100 dark:bg-slate-900 text-brand-400 font-bold px-2.5 py-1 rounded-lg border border-slate-200/80 dark:border-slate-800">
+                              PRODID: {prod.prodId}
+                            </span>
+                            <span className="bg-slate-100 dark:bg-slate-900 text-brand-400 font-bold px-2.5 py-1 rounded-lg border border-slate-200/80 dark:border-slate-800">
+                              PROMOID: {prod.promoId}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {selectedType.formSchema
+                .filter((field: any) => !field.disabled && !['PRODID', 'PROMOID'].includes(field.name))
+                .map((field: any) => {
+                  const isFixedByAdmin = selectedType.fixedFields && field.name in selectedType.fixedFields;
+                  const isFixedOrAuto = field.name === 'TRACKINGID' || isFixedByAdmin;
+                  const fixedVal = isFixedByAdmin ? selectedType.fixedFields?.[field.name] : formData[field.name];
+                  const fieldDisabledOptions = selectedType.disabledOptions?.[field.name] || field.disabledOptions || [];
+
+                  return (
+                    <div key={field.name} className={field.type === 'textarea' ? 'md:col-span-2' : ''}>
+                      {field.type === 'select' && !isFixedByAdmin ? (
+                        <CustomSelect
+                          label={`${field.label}`}
+                          required={field.required}
+                          value={formData[field.name] || ''}
+                          onChange={(val) => handleInputChange(field.name, val)}
+                          error={errors[field.name]}
+                          options={field.options || []}
+                          disabledOptions={fieldDisabledOptions}
+                          placeholder={`Select ${field.label}...`}
+                        />
+                      ) : field.type === 'textarea' && !isFixedByAdmin ? (
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
+                            {field.label} {field.required && <span className="text-rose-500">*</span>}
+                          </label>
+                          <textarea
+                            rows={3}
+                            value={formData[field.name] || ''}
+                            onChange={(e) => handleInputChange(field.name, e.target.value)}
+                            placeholder={field.placeholder}
+                            className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-brand-500"
+                          />
+                          {errors[field.name] && <p className="text-xs text-rose-500 mt-1 font-medium">{errors[field.name]}</p>}
+                        </div>
+                      ) : (
+                        <div>
+                          <Input
+                            label={`${field.label} ${field.required ? '*' : ''}`}
+                            type={field.type === 'password' && isFixedOrAuto ? 'text' : field.type}
+                            value={isFixedByAdmin ? fixedVal : formData[field.name] || ''}
+                            onChange={(e) => handleInputChange(field.name, e.target.value)}
+                            placeholder={field.placeholder}
+                            error={errors[field.name]}
+                            readOnly={isFixedOrAuto}
+                            className={isFixedOrAuto ? 'bg-slate-100 dark:bg-slate-900/80 text-slate-500 font-mono cursor-not-allowed border-dashed' : ''}
+                          />
+                          {isFixedOrAuto && (
+                            <p className="text-[10px] text-slate-400 mt-1 flex items-center">
+                              <Lock className="w-3 h-3 mr-1 text-brand-400" /> Bound value set by Admin ({fixedVal})
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
+
+            <div className="flex items-center justify-between pt-4 border-t border-slate-200 dark:border-slate-800 gap-3">
+              <div className="flex items-center space-x-3">
+                <Button type="button" variant="secondary" icon={ArrowLeft} onClick={() => setStep('SELECT')}>
+                  Back to Workflow Selection
+                </Button>
+                <Button type="button" variant="secondary" icon={RotateCcw} onClick={handleClearForm}>
+                  Clear Form
+                </Button>
+              </div>
+
+              <Button type="submit" icon={Send}>
+                Submit Execution Order
+              </Button>
+            </div>
+          </form>
+        </Card>
+      )}
+
+      {/* STEP 3: Result Card */}
+      {step === 'RESULT' && resultOrder && (
+        <Card className="text-center py-8">
+          <div
+            className={`w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4 ${
+              resultOrder.status === 'SUCCESS'
+                ? 'bg-emerald-500/10 text-emerald-500'
+                : resultOrder.status === 'DECLINED'
+                ? 'bg-amber-500/10 text-amber-500'
+                : 'bg-rose-500/10 text-rose-500'
+            }`}
+          >
+            {resultOrder.status === 'SUCCESS' ? (
+              <CheckCircle2 className="w-10 h-10" />
+            ) : (
+              <XCircle className="w-10 h-10" />
+            )}
+          </div>
+
+          <h2 className="text-2xl font-black text-slate-900 dark:text-white">Order Executed & Logged</h2>
+          <p className="text-xs text-slate-500 dark:text-dark-muted mt-1">
+            Order execution payload processed and saved with full audit & sanitized API log coverage.
+          </p>
+
+          <div className="max-w-md mx-auto my-6 p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-left space-y-2.5 text-xs">
+            <div className="flex justify-between items-center">
+              <span className="text-slate-500">Order ID:</span>
+              <span className="font-mono font-bold text-slate-900 dark:text-white">{resultOrder.orderId}</span>
+            </div>
+            <div className="flex justify-between items-center">
+              <span className="text-slate-500">Execution Status:</span>
+              <Badge status={resultOrder.status} />
+            </div>
+            {resultOrder.executionDetails?.requestId && (
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500">Gateway RequestId:</span>
+                <span className="font-mono text-brand-400 font-bold">{resultOrder.executionDetails.requestId}</span>
+              </div>
+            )}
+            {resultOrder.executionDetails?.externalReference && (
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500">External Gateway Reference:</span>
+                <span className="font-mono text-cyan-400 font-bold">{resultOrder.executionDetails.externalReference}</span>
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center justify-center space-x-3">
+            <Button
+              icon={Plus}
+              onClick={() => {
+                if (selectedType) initFormForPlugin(selectedType);
+                setStep('FORM');
+              }}
+            >
+              Submit Another Order
+            </Button>
+            <Button variant="outline" icon={ArrowRight} onClick={() => navigate('/orders')}>View Order History</Button>
+          </div>
+        </Card>
+      )}
+
+      {/* Confirmation & Live Server Execution Stream Modal */}
+      <Modal
+        isOpen={showSubmitModal}
+        onClose={() => {
+          if (!loading) setShowSubmitModal(false);
+        }}
+        title={
+          modalPhase === 'CONFIRM'
+            ? 'Confirm Order Execution'
+            : modalPhase === 'STREAM'
+            ? 'Executing Order Server Stream...'
+            : 'Order Stream Completed'
+        }
+        subtitle={
+          modalPhase === 'CONFIRM'
+            ? 'Please review execution request before dispatching to the API server.'
+            : 'Live stream of client checks, server requests, and upstream gateway responses.'
+        }
+        maxWidth="2xl"
+      >
+        <div className="space-y-5 text-xs">
+          {/* Phase 1: Confirmation Question */}
+          {modalPhase === 'CONFIRM' && (
+            <div className="space-y-4 py-2">
+              <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-start space-x-3">
+                <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <h4 className="font-bold text-amber-300 text-xs">Are you sure you want to submit this order?</h4>
+                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                    This will dispatch the formatted payload to the live payment gateway proxy at{' '}
+                    <code className="font-mono text-brand-400">api.boilfrog.com</code> and record the execution in the database.
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2">
+                <div className="flex justify-between font-mono text-[11px]">
+                  <span className="text-slate-400">Order Reference:</span>
+                  <span className="font-bold text-white">{customerReference}</span>
+                </div>
+                <div className="flex justify-between font-mono text-[11px]">
+                  <span className="text-slate-400">TRACKINGID UUID:</span>
+                  <span className="font-bold text-brand-400">{formData.TRACKINGID}</span>
+                </div>
+                <div className="flex justify-between font-mono text-[11px]">
+                  <span className="text-slate-400">Payment Method:</span>
+                  <span className="font-bold text-white">{formData.PAYMETHOD}</span>
+                </div>
+              </div>
+
+              <div className="flex justify-end space-x-2 pt-2">
+                <Button variant="outline" icon={X} onClick={() => setShowSubmitModal(false)}>
+                  Cancel
+                </Button>
+                <Button icon={Send} onClick={handleExecuteOrderStream}>
+                  Yes, Execute Order Now
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {/* Phase 2 & 3: Live UI Stream Terminal & Visual Stepper */}
+          {(modalPhase === 'STREAM' || modalPhase === 'COMPLETE') && (
+            <div className="space-y-4">
+              <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 text-slate-200 space-y-4 font-mono text-[11px] shadow-inner max-h-[26rem] overflow-y-auto">
+                <div className="flex items-center space-x-2 text-slate-400 border-b border-slate-800 pb-2">
+                  <Terminal className="w-4 h-4 text-brand-400" />
+                  <span className="font-bold uppercase tracking-wider text-[10px]">Server Execution Feed</span>
+                </div>
+
+                {/* Visual 5-Step Progress Stepper Diagram Above Terminal Logs */}
+                <div className="py-5 px-3 flex items-center justify-between relative border-b border-slate-800/80 mb-2">
+                  {/* Step 1: INITIALIZE */}
+                  <div className="flex flex-col items-center space-y-2 z-10">
+                    <div
+                      className={`w-10 h-10 rounded-full border-2 flex items-center justify-center transition-all ${
+                        activeStep >= 0
+                          ? 'border-cyan-400 bg-cyan-500/10 text-cyan-400 ring-4 ring-cyan-500/10'
+                          : 'border-slate-800 text-slate-600'
+                      }`}
+                    >
+                      <Info className="w-4 h-4" />
+                    </div>
+                    <span
+                      className={`text-[9px] font-extrabold uppercase tracking-wider ${
+                        activeStep >= 0 ? 'text-cyan-400' : 'text-slate-600'
+                      }`}
+                    >
+                      INITIALIZE
+                    </span>
+                  </div>
+
+                  <div className={`flex-1 h-0.5 mx-1.5 transition-colors ${activeStep >= 1 ? 'bg-cyan-500/50' : 'bg-slate-800'}`} />
+
+                  {/* Step 2: VALIDATE */}
+                  <div className="flex flex-col items-center space-y-2 z-10">
+                    <div
+                      className={`w-10 h-10 rounded-full border-2 flex items-center justify-center transition-all ${
+                        activeStep >= 1
+                          ? 'border-cyan-400 bg-cyan-500/10 text-cyan-400 ring-4 ring-cyan-500/10'
+                          : 'border-slate-800 text-slate-600'
+                      }`}
+                    >
+                      <ShieldCheck className="w-4 h-4" />
+                    </div>
+                    <span
+                      className={`text-[9px] font-extrabold uppercase tracking-wider ${
+                        activeStep >= 1 ? 'text-cyan-400' : 'text-slate-600'
+                      }`}
+                    >
+                      VALIDATE
+                    </span>
+                  </div>
+
+                  <div className={`flex-1 h-0.5 mx-1.5 transition-colors ${activeStep >= 2 ? 'bg-amber-500/50' : 'bg-slate-800'}`} />
+
+                  {/* Step 3: CONNECT */}
+                  <div className="flex flex-col items-center space-y-2 z-10">
+                    <div
+                      className={`w-10 h-10 rounded-full border-2 flex items-center justify-center transition-all ${
+                        activeStep >= 2
+                          ? 'border-amber-400 bg-amber-500/10 text-amber-400 ring-4 ring-amber-500/10'
+                          : 'border-slate-800 text-slate-600'
+                      }`}
+                    >
+                      <Globe className="w-4 h-4" />
+                    </div>
+                    <span
+                      className={`text-[9px] font-extrabold uppercase tracking-wider ${
+                        activeStep >= 2 ? 'text-amber-400' : 'text-slate-600'
+                      }`}
+                    >
+                      CONNECT
+                    </span>
+                  </div>
+
+                  <div className={`flex-1 h-0.5 mx-1.5 transition-colors ${activeStep >= 3 ? 'bg-emerald-500/50' : 'bg-slate-800'}`} />
+
+                  {/* Step 4: RESPONSE */}
+                  <div className="flex flex-col items-center space-y-2 z-10">
+                    <div
+                      className={`w-10 h-10 rounded-full border-2 flex items-center justify-center transition-all ${
+                        activeStep >= 3
+                          ? 'border-emerald-400 bg-emerald-500/10 text-emerald-400 ring-4 ring-emerald-500/10'
+                          : 'border-slate-800 text-slate-600'
+                      }`}
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                    </div>
+                    <span
+                      className={`text-[9px] font-extrabold uppercase tracking-wider ${
+                        activeStep >= 3 ? 'text-emerald-400' : 'text-slate-600'
+                      }`}
+                    >
+                      RESPONSE
+                    </span>
+                  </div>
+
+                  <div
+                    className={`flex-1 h-0.5 mx-1.5 transition-colors ${
+                      activeStep >= 4
+                        ? resultOrder?.status === 'SUCCESS'
+                          ? 'bg-emerald-500/50'
+                          : 'bg-rose-500/50'
+                        : 'bg-slate-800'
+                    }`}
+                  />
+
+                  {/* Step 5: FINALIZED */}
+                  <div className="flex flex-col items-center space-y-2 z-10">
+                    <div
+                      className={`w-10 h-10 rounded-full border-2 flex items-center justify-center transition-all ${
+                        activeStep >= 4
+                          ? resultOrder?.status === 'SUCCESS'
+                            ? 'border-emerald-500 bg-emerald-500/10 text-emerald-400 ring-4 ring-emerald-500/10'
+                            : resultOrder?.status === 'DECLINED'
+                            ? 'border-amber-500 bg-amber-500/10 text-amber-400 ring-4 ring-amber-500/10'
+                            : 'border-rose-500 bg-rose-500/10 text-rose-500 ring-4 ring-rose-500/10'
+                          : 'border-slate-800 text-slate-600'
+                      }`}
+                    >
+                      {activeStep >= 4 ? (
+                        resultOrder?.status === 'SUCCESS' ? (
+                          <CheckCircle2 className="w-4 h-4" />
+                        ) : (
+                          <XCircle className="w-4 h-4" />
+                        )
+                      ) : (
+                        <XCircle className="w-4 h-4" />
+                      )}
+                    </div>
+                    <span
+                      className={`text-[9px] font-extrabold uppercase tracking-wider ${
+                        activeStep >= 4
+                          ? resultOrder?.status === 'SUCCESS'
+                            ? 'text-emerald-400'
+                            : resultOrder?.status === 'DECLINED'
+                            ? 'text-amber-400'
+                            : 'text-rose-500'
+                          : 'text-slate-600'
+                      }`}
+                    >
+                      {activeStep >= 4 ? resultOrder?.status || 'FAILED' : 'FINAL'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Terminal Execution Log Feed Lines */}
+                <div className="space-y-2 pt-1">
+                  {streamLogs.map((log) => {
+                    const IconComp =
+                      log.type === 'info'
+                        ? Info
+                        : log.type === 'shield'
+                        ? ShieldCheck
+                        : log.type === 'gateway' || log.type === 'warn'
+                        ? Globe
+                        : log.type === 'success'
+                        ? CheckCircle2
+                        : XCircle;
+
+                    const textColor =
+                      log.type === 'success'
+                        ? 'text-cyan-400'
+                        : log.type === 'warn' || log.type === 'gateway'
+                        ? 'text-amber-400'
+                        : log.type === 'error'
+                        ? 'text-rose-400'
+                        : log.type === 'shield'
+                        ? 'text-cyan-400'
+                        : 'text-blue-400';
+
+                    return (
+                      <div key={log.id} className="flex items-center space-x-2.5 animate-in fade-in duration-150 py-0.5">
+                        <span className="text-slate-500 font-normal flex-shrink-0">[{log.timestamp}]</span>
+                        <IconComp className={`w-3.5 h-3.5 flex-shrink-0 ${textColor}`} />
+                        <span className={`font-semibold ${textColor}`}>{log.text}</span>
+                      </div>
+                    );
+                  })}
+
+                  {modalPhase === 'STREAM' && (
+                    <div className="flex items-center space-x-2 text-brand-400 pt-1 font-bold">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Communicating with API gateway...</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {modalPhase === 'COMPLETE' && (
+                <div className="flex justify-end pt-2">
+                  <Button icon={CheckCircle2} onClick={handleFinishStreamToResult}>
+                    View Execution Result & Summary
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </Modal>
+
+      {/* Admin Control Panel Modal (Extremely Spacious Layout: maxWidth="4xl") */}
+      <Modal
+        isOpen={showConfigModal}
+        onClose={() => setShowConfigModal(false)}
+        title={`Admin Control: ${configPlugin?.name} Configuration`}
+        subtitle="Manage Product Catalog, Dynamic Fixed Field Bindings, Dropdown Option Disabling, and Form Schema visibility."
+        maxWidth="4xl"
+      >
+        <div className="space-y-6 text-xs">
+          {/* Section Navigation Tabs */}
+          <div className="flex border-b border-slate-200 dark:border-slate-800 space-x-6">
+            <button
+              onClick={() => setAdminTab('PRODUCTS')}
+              className={`pb-3 text-xs font-bold transition-all border-b-2 flex items-center space-x-2 ${
+                adminTab === 'PRODUCTS'
+                  ? 'border-brand-500 text-brand-500'
+                  : 'border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Package className="w-4 h-4" />
+              <span>Product Catalog ({productsState.length})</span>
+            </button>
+            <button
+              onClick={() => setAdminTab('FIXED')}
+              className={`pb-3 text-xs font-bold transition-all border-b-2 flex items-center space-x-2 ${
+                adminTab === 'FIXED'
+                  ? 'border-brand-500 text-brand-500'
+                  : 'border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Lock className="w-4 h-4" />
+              <span>Dynamic Fixed Fields ({Object.keys(fixedFieldsState).length})</span>
+            </button>
+            <button
+              onClick={() => setAdminTab('OPTIONS')}
+              className={`pb-3 text-xs font-bold transition-all border-b-2 flex items-center space-x-2 ${
+                adminTab === 'OPTIONS'
+                  ? 'border-brand-500 text-brand-500'
+                  : 'border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <ListFilter className="w-4 h-4" />
+              <span>Dropdown Options Manager</span>
+            </button>
+            <button
+              onClick={() => setAdminTab('FIELDS')}
+              className={`pb-3 text-xs font-bold transition-all border-b-2 flex items-center space-x-2 ${
+                adminTab === 'FIELDS'
+                  ? 'border-brand-500 text-brand-500'
+                  : 'border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Eye className="w-4 h-4" />
+              <span>Form Schema Visibility</span>
+            </button>
+          </div>
+
+          {/* TAB 1: PRODUCT CATALOG MANAGEMENT */}
+          {adminTab === 'PRODUCTS' && (
+            <div className="space-y-4">
+              <p className="text-slate-500 dark:text-slate-400">
+                Add, edit values, enable, disable, or remove products in the catalog.
+              </p>
+
+              {/* Product List */}
+              <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+                {productsState.map((prod) => {
+                  const isEditing = editingProductId === prod.id;
+
+                  return (
+                    <div
+                      key={prod.id}
+                      className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3"
+                    >
+                      {isEditing ? (
+                        /* Inline Edit View */
+                        <div className="space-y-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <Input
+                              label="Product Name"
+                              value={editProductDraft.name}
+                              onChange={(e) => setEditProductDraft((p) => ({ ...p, name: e.target.value }))}
+                            />
+                            <Input
+                              label="PRODID"
+                              value={editProductDraft.prodId}
+                              onChange={(e) => setEditProductDraft((p) => ({ ...p, prodId: e.target.value }))}
+                            />
+                            <Input
+                              label="PROMOID"
+                              value={editProductDraft.promoId}
+                              onChange={(e) => setEditProductDraft((p) => ({ ...p, promoId: e.target.value }))}
+                            />
+                          </div>
+
+                          <div className="flex justify-end space-x-2">
+                            <Button size="sm" variant="outline" icon={X} onClick={() => setEditingProductId(null)}>
+                              Cancel
+                            </Button>
+                            <Button size="sm" icon={Save} onClick={() => handleSaveEditProduct(prod.id)}>
+                              Save Product Changes
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
+                        /* Display View */
+                        <div className="flex items-center justify-between gap-4">
+                          <div className="flex items-center space-x-3">
+                            <span className="font-bold text-slate-900 dark:text-white text-sm">{prod.name}</span>
+                            <span className="font-mono text-xs text-brand-400 bg-brand-500/10 px-2.5 py-1 rounded-lg border border-brand-500/20 font-bold whitespace-nowrap">
+                              PRODID: {prod.prodId} | PROMOID: {prod.promoId}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center space-x-2 flex-shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditProduct(prod)}
+                              className="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-brand-500 hover:text-white transition-colors flex items-center space-x-1.5 whitespace-nowrap"
+                              title="Edit Product Details"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                              <span>Edit Values</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleToggleProductEnabled(prod.id)}
+                              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center space-x-1.5 whitespace-nowrap ${
+                                prod.enabled
+                                  ? 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20'
+                                  : 'bg-rose-500/10 text-rose-500 border border-rose-500/20'
+                              }`}
+                            >
+                              {prod.enabled ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                              <span>{prod.enabled ? 'Enabled' : 'Disabled'}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveProduct(prod.id)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors flex-shrink-0"
+                              title="Remove Product"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Add Product Form */}
+              <form onSubmit={handleAddProduct} className="p-4 rounded-xl bg-slate-100 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-3">
+                <h4 className="font-bold text-slate-900 dark:text-white flex items-center">
+                  <Plus className="w-4 h-4 mr-1 text-brand-400" /> Add New Product Package
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <Input
+                    placeholder="Product Name (e.g. Doc Wellness)"
+                    value={newProduct.name}
+                    onChange={(e) => setNewProduct((p) => ({ ...p, name: e.target.value }))}
+                    required
+                  />
+                  <Input
+                    placeholder="PRODID (e.g. HLTH)"
+                    value={newProduct.prodId}
+                    onChange={(e) => setNewProduct((p) => ({ ...p, prodId: e.target.value }))}
+                    required
+                  />
+                  <Input
+                    placeholder="PROMOID (e.g. HLTH790)"
+                    value={newProduct.promoId}
+                    onChange={(e) => setNewProduct((p) => ({ ...p, promoId: e.target.value }))}
+                    required
+                  />
+                </div>
+                <div className="flex justify-end">
+                  <Button type="submit" size="sm" icon={Plus}>
+                    Add Product to Catalog
+                  </Button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* TAB 2: DYNAMIC FIXED FIELD BINDINGS */}
+          {adminTab === 'FIXED' && (
+            <div className="space-y-4">
+              <p className="text-slate-500 dark:text-slate-400 leading-relaxed">
+                Fixate ANY field in the form schema with a bound constant value. Bound fields are pre-filled automatically in read-only mode for users.
+              </p>
+
+              {/* List of Active Fixed Fields */}
+              <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
+                {Object.entries(fixedFieldsState).length === 0 ? (
+                  <div className="p-4 text-center text-slate-500 border border-dashed rounded-xl">
+                    No fixed fields configured. Add a fixation below.
+                  </div>
+                ) : (
+                  Object.entries(fixedFieldsState).map(([key, val]) => {
+                    const fieldDef = configPlugin?.formSchema.find((f: any) => f.name === key);
+                    const label = fieldDef ? fieldDef.label : key;
+
+                    return (
+                      <div
+                        key={key}
+                        className="flex items-center justify-between p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 gap-4"
+                      >
+                        <div className="flex-1 min-w-0">
+                          <div className="font-bold text-slate-900 dark:text-white flex items-center space-x-2 truncate">
+                            <span className="truncate">{label}</span>
+                            <span className="font-mono text-[10px] text-brand-400 bg-brand-500/10 px-2 py-0.5 rounded flex-shrink-0">
+                              ({key})
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center space-x-3 w-80 flex-shrink-0">
+                          <Input
+                            value={val}
+                            onChange={(e) => handleUpdateFixedFieldValue(key, e.target.value)}
+                            placeholder="Bound value..."
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveFixedField(key)}
+                            className="p-2 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors flex-shrink-0"
+                            title="Remove Fixation"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Add New Field Fixation Form */}
+              <form onSubmit={handleAddFixedField} className="p-4 rounded-xl bg-slate-100 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-3">
+                <h4 className="font-bold text-slate-900 dark:text-white flex items-center">
+                  <KeyRound className="w-4 h-4 mr-1 text-brand-400" /> Fixate Any Form Field
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <CustomSelect
+                    label="Select Field to Fixate"
+                    value={newFixedFieldName}
+                    onChange={(val) => setNewFixedFieldName(val)}
+                    options={
+                      configPlugin?.formSchema
+                        .filter((f: any) => !(f.name in fixedFieldsState) && !['PRODID', 'PROMOID', 'TRACKINGID'].includes(f.name))
+                        .map((f: any) => ({ label: `${f.label} (${f.name})`, value: f.name })) || []
+                    }
+                    placeholder="Select Field..."
+                  />
+
+                  <Input
+                    label="Fixed Bound Value"
+                    placeholder="e.g. GGS, 233, US, API, NY"
+                    value={newFixedFieldValue}
+                    onChange={(e) => setNewFixedFieldValue(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="flex justify-end">
+                  <Button type="submit" size="sm" icon={Plus}>
+                    Add Field Fixation
+                  </Button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* TAB 3: DROPDOWN OPTIONS MANAGER */}
+          {adminTab === 'OPTIONS' && (
+            <div className="space-y-4">
+              <p className="text-slate-500 dark:text-slate-400 leading-relaxed">
+                Disable or enable individual dropdown option items for select fields (e.g. Payment Methods, Order Sources).
+              </p>
+
+              {/* Field Selector */}
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                <CustomSelect
+                  label="Select Dropdown Field to Manage Options"
+                  value={selectedOptionFieldName}
+                  onChange={(val) => setSelectedOptionFieldName(val)}
+                  options={
+                    configPlugin?.formSchema
+                      .filter((f: any) => f.type === 'select' && f.options?.length)
+                      .map((f: any) => ({ label: `${f.label} (${f.name})`, value: f.name })) || []
+                  }
+                />
+              </div>
+
+              {/* Options List */}
+              <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                {(() => {
+                  const fieldDef = configPlugin?.formSchema.find((f: any) => f.name === selectedOptionFieldName);
+                  const opts = fieldDef?.options || [];
+                  const disabledList = disabledOptionsState[selectedOptionFieldName] || [];
+
+                  if (opts.length === 0) {
+                    return (
+                      <div className="p-4 text-center text-slate-500 border border-dashed rounded-xl">
+                        No dropdown options found for this field.
+                      </div>
+                    );
+                  }
+
+                  return opts.map((opt) => {
+                    const isOptionDisabled = disabledList.includes(opt.value);
+
+                    return (
+                      <div
+                        key={opt.value}
+                        className="flex items-center justify-between p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 gap-4"
+                      >
+                        <div className="flex items-center space-x-3">
+                          <span className="font-bold text-slate-900 dark:text-white text-xs">{opt.label}</span>
+                          <span className="font-mono text-[10px] text-slate-400 bg-slate-200 dark:bg-slate-800 px-2 py-0.5 rounded font-bold">
+                            Value: {opt.value}
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleToggleOptionDisabled(selectedOptionFieldName, opt.value)}
+                          className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 whitespace-nowrap flex-shrink-0 ${
+                            isOptionDisabled
+                              ? 'bg-rose-500/10 text-rose-500 border border-rose-500/20 hover:bg-rose-500/20'
+                              : 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 hover:bg-emerald-500/20'
+                          }`}
+                        >
+                          {isOptionDisabled ? (
+                            <>
+                              <Ban className="w-3.5 h-3.5" />
+                              <span>Disabled Option</span>
+                            </>
+                          ) : (
+                            <>
+                              <Check className="w-3.5 h-3.5 stroke-[3]" />
+                              <span>Enabled Option</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    );
+                  });
+                })()}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 4: FORM SCHEMA VISIBILITY */}
+          {adminTab === 'FIELDS' && (
+            <div className="space-y-4">
+              <p className="text-slate-500 dark:text-slate-400 leading-relaxed">
+                Toggle non-critical form fields on or off. Required API fields and autogenerated tracking parameters cannot be disabled.
+              </p>
+
+              <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1 divide-y divide-slate-100 dark:divide-slate-800">
+                {configPlugin?.formSchema.map((field: any) => {
+                  const isDisabled = disabledFieldList.includes(field.name);
+                  const isFixed = field.name in fixedFieldsState;
+                  const isRequiredApiField = field.required;
+                  const isAutoGeneratedField = field.name === 'TRACKINGID';
+                  const isProtected = isRequiredApiField || isAutoGeneratedField;
+
+                  return (
+                    <div
+                      key={field.name}
+                      className="flex items-center justify-between py-3 px-4 rounded-xl bg-slate-50/50 dark:bg-slate-950/40 hover:bg-slate-50 dark:hover:bg-slate-900/60 transition-colors gap-4"
+                    >
+                      <div className="flex items-center space-x-2.5 flex-1 min-w-0 flex-wrap">
+                        <span className="font-bold text-slate-900 dark:text-white whitespace-nowrap">{field.label}</span>
+                        <span className="font-mono text-[11px] text-slate-400 font-normal whitespace-nowrap">({field.name})</span>
+                        {isRequiredApiField && (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-500 border border-rose-500/20 whitespace-nowrap">
+                            REQUIRED
+                          </span>
+                        )}
+                        {isAutoGeneratedField && (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-500/10 text-purple-400 border border-purple-500/20 whitespace-nowrap">
+                            AUTOGENERATED
+                          </span>
+                        )}
+                        {isFixed && (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 flex items-center whitespace-nowrap">
+                            <Lock className="w-3 h-3 mr-1" /> FIXED ({fixedFieldsState[field.name]})
+                          </span>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={isProtected}
+                        onClick={() => handleToggleFieldDisabled(field.name)}
+                        className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 whitespace-nowrap flex-shrink-0 ${
+                          isProtected
+                            ? 'bg-slate-200/50 dark:bg-slate-800/50 text-slate-400 dark:text-slate-400 cursor-not-allowed border border-slate-300/30 dark:border-slate-800/30 opacity-80'
+                            : isDisabled
+                            ? 'bg-rose-500/10 text-rose-500 border border-rose-500/20 hover:bg-rose-500/20'
+                            : 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 hover:bg-emerald-500/20'
+                        }`}
+                        title={
+                          isAutoGeneratedField
+                            ? 'Autogenerated correlation tracking ID (Cannot be disabled)'
+                            : isRequiredApiField
+                            ? 'Required field by API specification (Cannot be disabled)'
+                            : 'Toggle field visibility'
+                        }
+                      >
+                        {isProtected ? (
+                          <>
+                            <Lock className="w-3.5 h-3.5" />
+                            <span>{isAutoGeneratedField ? 'Autogenerated (Always Active)' : 'Required (Always Active)'}</span>
+                          </>
+                        ) : isDisabled ? (
+                          <>
+                            <EyeOff className="w-3.5 h-3.5" />
+                            <span>Disabled (Hidden)</span>
+                          </>
+                        ) : (
+                          <>
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Enabled (Active)</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div className="flex justify-end space-x-2 pt-4 border-t border-slate-200 dark:border-slate-800">
+            <Button variant="outline" onClick={() => setShowConfigModal(false)}>
+              Cancel
+            </Button>
+            <Button loading={savingConfig} onClick={handleSaveFieldConfig}>
+              Save All Configuration
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      <NoticeModal
+        isOpen={notice.isOpen}
+        onClose={() => setNotice({ isOpen: false, message: '' })}
+        title={notice.title}
+        message={notice.message}
+      />
+    </div>
+  );
+};

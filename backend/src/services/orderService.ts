@@ -1,0 +1,526 @@
+import mongoose from 'mongoose';
+import { Order, IOrder, OrderStatus } from '../models/Order.js';
+import { ApiLog } from '../models/ApiLog.js';
+import { IUser } from '../models/User.js';
+import { orderRegistry } from '../orderTypes/orderPluginRegistry.js';
+import { maskSensitiveObject } from '../utils/masking.js';
+import { AppError } from '../utils/errors.js';
+import { logger } from '../utils/logger.js';
+
+export class OrderService {
+  static async submitOrder(
+    user: IUser,
+    orderType: string,
+    payload: Record<string, any>,
+    customerReference: string,
+    idempotencyKey?: string
+  ) {
+    const plugin = orderRegistry.getPlugin(orderType);
+    if (!plugin) {
+      throw new AppError(`Unsupported or disabled order type: ${orderType}`, 400, 'INVALID_ORDER_TYPE');
+    }
+
+    // 1. Idempotency Key Check
+    if (idempotencyKey) {
+      const existing = await Order.findOne({ 'executionDetails.idempotencyKey': idempotencyKey });
+      if (existing) {
+        logger.info(`Idempotency match found for key [${idempotencyKey}]. Returning existing order ${existing.orderId}.`);
+        return existing;
+      }
+    }
+
+    // 2. Validate Payload via Plugin Schema Contract
+    const validation = plugin.validate(payload);
+    if (!validation.valid) {
+      throw new AppError('Order validation failed. Please check payload input.', 422, 'ORDER_VALIDATION_FAILED', validation.errors);
+    }
+
+    // 3. Transform & Sanitize Payload
+    const transformedPayload = plugin.transform(payload);
+    const maskedPayload = maskSensitiveObject(transformedPayload);
+    const userGroupId = user.groupIds && user.groupIds.length > 0 ? user.groupIds[0] : undefined;
+
+    // 4. Duplicate Record Violation Check (Single Execution PER Product Package Policy)
+    const email = (transformedPayload.EMAIL || '').toLowerCase().trim();
+    const paymethod = (transformedPayload.PAYMETHOD || '').toUpperCase().trim();
+    const acctNum = transformedPayload.ACCTNUM ? String(transformedPayload.ACCTNUM).trim() : '';
+    const credNum = transformedPayload.CREDNUM ? String(transformedPayload.CREDNUM).trim() : '';
+    const paymentAcct = acctNum || credNum;
+    const prodId = String(transformedPayload.PRODID || '').trim();
+    const trackingId = transformedPayload.TRACKINGID;
+
+    const duplicateConditions: Record<string, any>[] = [];
+
+    // Condition 1: Reused Tracking Correlation UUID
+    if (trackingId) {
+      duplicateConditions.push({ 'payload.TRACKINGID': trackingId });
+    }
+
+    // Condition 2: Same Customer Email + Same Product Package ID
+    if (email && prodId) {
+      duplicateConditions.push({
+        'payload.EMAIL': new RegExp(`^${email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
+        'payload.PRODID': prodId,
+      });
+    }
+
+    // Condition 3: Same Payment Account (Card or Bank) + Same Product Package ID
+    if (paymentAcct && prodId) {
+      duplicateConditions.push({
+        'payload.PRODID': prodId,
+        $or: [
+          { 'payload.CREDNUM': paymentAcct },
+          { 'payload.ACCTNUM': paymentAcct },
+        ],
+      });
+    }
+
+    let existingDuplicate = null;
+    if (duplicateConditions.length > 0) {
+      existingDuplicate = await Order.findOne({
+        orderType,
+        $or: duplicateConditions,
+      });
+    }
+
+    if (existingDuplicate) {
+      const violationNote = `DUPLICATE_ORDER_VIOLATION: Order execution blocked BEFORE hitting API server. Customer (${email}) has already executed Product Package (${prodId}) under Order ${existingDuplicate.orderId} (Status: ${existingDuplicate.status}). Single product execution policy enforced.`;
+
+      console.warn('\n==================================================');
+      console.warn('💥 [DUPLICATE ORDER VIOLATION DETECTED]');
+      console.warn('Blocked Order Execution BEFORE hitting API Gateway!');
+      console.warn('Matching Order in DB:', existingDuplicate.orderId);
+      console.warn('Matching Order Status:', existingDuplicate.status);
+      console.warn('Customer Email:', email);
+      console.warn('Payment Method:', paymethod);
+      console.warn('Payment Account:', paymentAcct ? `****${paymentAcct.slice(-4)}` : 'None');
+      console.warn('Product Package ID:', prodId);
+      console.warn('Action: Classified as VIOLATED and saved audit log.');
+      console.warn('==================================================\n');
+
+      const orderId = `ORD-${Math.floor(100000 + Math.random() * 900000)}`;
+
+      const violatedOrder = await Order.create({
+        orderId,
+        orderType,
+        userId: user._id,
+        groupId: userGroupId,
+        customerReference: customerReference || `REF-${Date.now()}`,
+        amount: 0,
+        currency: transformedPayload.currency || 'USD',
+        status: 'VIOLATED',
+        payload: transformedPayload,
+        maskedPayload,
+        executionDetails: {
+          startTime: new Date(),
+          endTime: new Date(),
+          durationMs: 0,
+          attemptCount: 1,
+          idempotencyKey,
+          lastError: violationNote,
+        },
+        statusHistory: [
+          { status: 'SUBMITTED', timestamp: new Date(), note: 'Order submission received.' },
+          { status: 'VIOLATED', timestamp: new Date(), note: violationNote },
+        ],
+      });
+
+      await ApiLog.create({
+        requestId: `req-viol-${Math.random().toString(36).substring(2, 10)}`,
+        orderId: violatedOrder.orderId,
+        userId: user._id,
+        serviceName: plugin.name,
+        endpoint: `/api/integrations/${orderType.toLowerCase()}`,
+        method: 'POST',
+        httpStatus: 409,
+        durationMs: 0,
+        sanitizedRequest: maskedPayload,
+        sanitizedResponse: { status: 'VIOLATED', error: violationNote },
+        errorDetails: violationNote,
+      });
+
+      return violatedOrder;
+    }
+
+    // 5. Generate Unique Order ID (e.g. ORD-865014)
+    const initialAmount = parseFloat(transformedPayload.depositAmount || transformedPayload.allocationAmount || transformedPayload.liquidationAmount || '0');
+    const orderId = `ORD-${Math.floor(100000 + Math.random() * 900000)}`;
+
+    // Create Initial Pending Order
+    const order = await Order.create({
+      orderId,
+      orderType,
+      userId: user._id,
+      groupId: userGroupId,
+      customerReference: customerReference || `REF-${Date.now()}`,
+      amount: initialAmount,
+      currency: transformedPayload.currency || 'USD',
+      status: 'SUBMITTED',
+      payload: transformedPayload,
+      maskedPayload,
+      executionDetails: {
+        startTime: new Date(),
+        attemptCount: 1,
+        idempotencyKey,
+      },
+      statusHistory: [
+        { status: 'SUBMITTED', timestamp: new Date(), note: 'Order received and queued for execution.' },
+      ],
+    });
+
+    // 6. Execute Order Integration Adapter Service
+    const executionResult = await plugin.execute({
+      orderId: order.orderId,
+      userId: String(user._id),
+      groupId: userGroupId ? String(userGroupId) : undefined,
+      payload: transformedPayload,
+      idempotencyKey,
+      attempt: 1,
+    });
+
+    // 7. Store Execution Results & Attributes
+    const endTime = new Date();
+    const durationMs = executionResult.durationMs;
+    const rawRes = executionResult.rawResponse || {};
+    const gatewayAttrs = rawRes.data?.attributes || {};
+    const metaRequestId = rawRes.meta?.requestId || `req-${Math.random().toString(36).substring(2, 15)}`;
+
+    if (typeof gatewayAttrs.amount === 'number' && gatewayAttrs.amount > 0) {
+      order.amount = gatewayAttrs.amount;
+    }
+
+    order.status = executionResult.status;
+    order.executionDetails.endTime = endTime;
+    order.executionDetails.durationMs = durationMs;
+    order.executionDetails.externalReference = executionResult.externalReference || String(gatewayAttrs.orderid || gatewayAttrs.reference || '');
+    order.executionDetails.lastError = executionResult.errorDetails;
+    order.executionDetails.requestId = metaRequestId;
+    order.executionDetails.gatewayAttributes = maskSensitiveObject(gatewayAttrs);
+    order.executionDetails.rawResponse = maskSensitiveObject(rawRes);
+
+    order.statusHistory.push({
+      status: executionResult.status,
+      timestamp: endTime,
+      note: executionResult.errorDetails || `Execution completed with result code [${gatewayAttrs.result || 'OK'}]. Message: ${gatewayAttrs.message || 'Data Accepted'}`,
+    });
+
+    await order.save();
+
+    // 8. Write Sanitized API Execution Log
+    await ApiLog.create({
+      requestId: metaRequestId,
+      orderId: order.orderId,
+      userId: user._id,
+      serviceName: plugin.name,
+      endpoint: `/api/integrations/${orderType.toLowerCase()}`,
+      method: 'POST',
+      httpStatus: executionResult.success ? 201 : executionResult.status === 'DECLINED' ? 202 : 400,
+      durationMs,
+      sanitizedRequest: maskedPayload,
+      sanitizedResponse: maskSensitiveObject(rawRes),
+      errorDetails: executionResult.errorDetails,
+    });
+
+    return order;
+  }
+
+  static async deleteOrder(orderId: string, adminId: string) {
+    const order = await Order.findOne({ orderId });
+    if (!order) throw new AppError('Order not found.', 404, 'NOT_FOUND');
+
+    console.warn('\n==================================================');
+    console.warn('💥 [ORDER DELETED FROM DATABASE]');
+    console.warn('Deleted Order ID:', order.orderId);
+    console.warn('Order Type:', order.orderType);
+    console.warn('Customer Reference:', order.customerReference);
+    console.warn('Order Status:', order.status);
+    console.warn('Deleted By Admin ID:', adminId);
+    console.warn('Action: Record permanently deleted from MongoDB database.');
+    console.warn('==================================================\n');
+
+    await Order.findOneAndDelete({ orderId });
+
+    return { orderId, message: `Order ${orderId} permanently deleted from database.` };
+  }
+
+  static async exportOrdersCsv(user: IUser, query: {
+    status?: string;
+    orderType?: string;
+    search?: string;
+    groupId?: string;
+    userId?: string;
+    startDate?: string;
+    endDate?: string;
+  }): Promise<{ filename: string; csvContent: string }> {
+    if (user.role === 'USER') {
+      console.warn(`💥 [CSV EXPORT BLOCKED] User ${user.email} (ID: ${user._id}) with role USER attempted to download CSV export.`);
+      throw new AppError('Access Denied: Only Admin and Manager roles are permitted to download Order History CSV exports.', 403, 'FORBIDDEN');
+    }
+
+    const filter: Record<string, any> = {};
+
+    if (user.role === 'MANAGER') {
+      filter.groupId = { $in: user.groupIds };
+    } else if (user.role === 'ADMIN') {
+      if (query.groupId) filter.groupId = query.groupId;
+      if (query.userId) filter.userId = query.userId;
+    }
+
+    if (query.status) filter.status = query.status;
+    if (query.orderType) filter.orderType = query.orderType;
+
+    if (query.startDate || query.endDate) {
+      filter.createdAt = {};
+      if (query.startDate) filter.createdAt.$gte = new Date(query.startDate);
+      if (query.endDate) filter.createdAt.$lte = new Date(query.endDate);
+    }
+
+    if (query.search) {
+      const regex = new RegExp(query.search, 'i');
+      filter.$or = [{ orderId: regex }, { customerReference: regex }];
+    }
+
+    const orders = await Order.find(filter)
+      .populate('userId', 'firstName lastName email')
+      .populate('groupId', 'name code')
+      .sort({ createdAt: -1 })
+      .limit(10000);
+
+    let schemaFields: string[] = [];
+
+    if (query.orderType) {
+      const plugin = orderRegistry.getPlugin(query.orderType);
+      if (plugin) {
+        schemaFields = plugin.formSchema.map(f => f.name);
+      }
+    }
+
+    if (schemaFields.length === 0) {
+      const fieldSet = new Set<string>();
+      orders.forEach(o => {
+        const payloadObj = o.maskedPayload || o.payload || {};
+        Object.keys(payloadObj).forEach(k => fieldSet.add(k));
+      });
+      schemaFields = Array.from(fieldSet);
+    }
+
+    const baseHeaders = ['Order ID', 'Order Type', 'Execution Status', 'Customer Reference', 'Submitted By', 'Created At'];
+    const gatewayHeaders = ['Gateway RequestID', 'External Reference', 'Gateway Result', 'Gateway Message', 'Execution Error'];
+    const allHeaders = [...baseHeaders, ...schemaFields, ...gatewayHeaders];
+
+    const escapeCsv = (val: any): string => {
+      if (val === null || val === undefined) return '""';
+      const str = String(val).replace(/"/g, '""');
+      return `"${str}"`;
+    };
+
+    const rows: string[] = [];
+    rows.push(allHeaders.map(h => escapeCsv(h)).join(','));
+
+    for (const ord of orders) {
+      const u = ord.userId as any;
+      const submittedBy = u ? `${u.firstName || ''} ${u.lastName || ''} (${u.email || ''})`.trim() : 'System';
+      const payloadData = ord.maskedPayload || ord.payload || {};
+      const gatewayAttrs = ord.executionDetails?.gatewayAttributes || {};
+
+      const baseValues = [
+        ord.orderId,
+        ord.orderType,
+        ord.status,
+        ord.customerReference,
+        submittedBy,
+        ord.createdAt ? new Date(ord.createdAt).toISOString() : '',
+      ];
+
+      const schemaValues = schemaFields.map(fKey => payloadData[fKey] ?? '');
+
+      const gatewayValues = [
+        ord.executionDetails?.requestId || '',
+        ord.executionDetails?.externalReference || '',
+        gatewayAttrs.result || '',
+        gatewayAttrs.message || '',
+        ord.executionDetails?.lastError || '',
+      ];
+
+      const fullRow = [...baseValues, ...schemaValues, ...gatewayValues];
+      rows.push(fullRow.map(v => escapeCsv(v)).join(','));
+    }
+
+    const filename = `NEXORA-${query.orderType || 'ALL_TYPES'}-Export-${new Date().toISOString().slice(0, 10)}.csv`;
+    return {
+      filename,
+      csvContent: rows.join('\n'),
+    };
+  }
+
+  static async retryOrder(orderId: string, user: IUser) {
+    const order = await Order.findOne({ orderId });
+    if (!order) throw new AppError('Order not found.', 404, 'NOT_FOUND');
+
+    const plugin = orderRegistry.getPlugin(order.orderType);
+    if (!plugin) throw new AppError('Order type plugin not found.', 400, 'INVALID_PLUGIN');
+
+    order.executionDetails.attemptCount += 1;
+    order.status = 'PROCESSING';
+    order.statusHistory.push({
+      status: 'PROCESSING',
+      timestamp: new Date(),
+      note: `Retry attempt #${order.executionDetails.attemptCount} initiated by ${user.email}.`,
+    });
+    await order.save();
+
+    const executionResult = await plugin.execute({
+      orderId: order.orderId,
+      userId: String(order.userId),
+      groupId: order.groupId ? String(order.groupId) : undefined,
+      payload: order.payload,
+      attempt: order.executionDetails.attemptCount,
+    });
+
+    const rawRes = executionResult.rawResponse || {};
+    const gatewayAttrs = rawRes.data?.attributes || {};
+    const metaRequestId = rawRes.meta?.requestId || `REQ-RETRY-${Math.floor(100000 + Math.random() * 900000)}`;
+
+    if (typeof gatewayAttrs.amount === 'number' && gatewayAttrs.amount > 0) {
+      order.amount = gatewayAttrs.amount;
+    }
+
+    order.status = executionResult.status;
+    order.executionDetails.endTime = new Date();
+    order.executionDetails.lastError = executionResult.errorDetails;
+    order.executionDetails.requestId = metaRequestId;
+    order.executionDetails.gatewayAttributes = maskSensitiveObject(gatewayAttrs);
+    order.executionDetails.rawResponse = maskSensitiveObject(rawRes);
+
+    if (executionResult.externalReference) {
+      order.executionDetails.externalReference = executionResult.externalReference;
+    }
+
+    order.statusHistory.push({
+      status: executionResult.status,
+      timestamp: new Date(),
+      note: executionResult.errorDetails || `Retry execution completed with result [${gatewayAttrs.result || 'OK'}].`,
+    });
+    await order.save();
+
+    await ApiLog.create({
+      requestId: metaRequestId,
+      orderId: order.orderId,
+      userId: user._id,
+      serviceName: plugin.name,
+      endpoint: `/api/integrations/${order.orderType.toLowerCase()}/retry`,
+      method: 'POST',
+      httpStatus: executionResult.success ? 201 : 400,
+      durationMs: executionResult.durationMs,
+      sanitizedRequest: order.maskedPayload,
+      sanitizedResponse: maskSensitiveObject(rawRes),
+      errorDetails: executionResult.errorDetails,
+    });
+
+    return order;
+  }
+
+  static async listOrders(user: IUser, query: {
+    status?: string;
+    orderType?: string;
+    search?: string;
+    groupId?: string;
+    userId?: string;
+    startDate?: string;
+    endDate?: string;
+    page?: number;
+    limit?: number;
+  }) {
+    const page = Math.max(1, query.page || 1);
+    const limit = Math.min(100, Math.max(1, query.limit || 10));
+    const skip = (page - 1) * limit;
+
+    const filter: Record<string, any> = {};
+
+    if (user.role === 'USER') {
+      filter.userId = user._id;
+    } else if (user.role === 'MANAGER') {
+      filter.groupId = { $in: user.groupIds };
+    } else if (user.role === 'ADMIN') {
+      if (query.groupId) filter.groupId = query.groupId;
+      if (query.userId) filter.userId = query.userId;
+    }
+
+    if (query.status) filter.status = query.status;
+    if (query.orderType) filter.orderType = query.orderType;
+
+    if (query.startDate || query.endDate) {
+      filter.createdAt = {};
+      if (query.startDate) filter.createdAt.$gte = new Date(query.startDate);
+      if (query.endDate) filter.createdAt.$lte = new Date(query.endDate);
+    }
+
+    if (query.search) {
+      const regex = new RegExp(query.search, 'i');
+      filter.$or = [{ orderId: regex }, { customerReference: regex }];
+    }
+
+    const [orders, total] = await Promise.all([
+      Order.find(filter)
+        .populate('userId', 'firstName lastName email')
+        .populate('groupId', 'name code')
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit),
+      Order.countDocuments(filter),
+    ]);
+
+    const maskedOrders = orders.map(ord => {
+      const obj = ord.toObject();
+      obj.payload = ord.maskedPayload;
+      return obj;
+    });
+
+    return {
+      orders: maskedOrders,
+      pagination: {
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
+  }
+
+  static async getOrderDetails(orderId: string, user: IUser) {
+    const order = await Order.findOne({ orderId })
+      .populate('userId', 'firstName lastName email role')
+      .populate('groupId', 'name code');
+
+    if (!order) throw new AppError('Order not found.', 404, 'NOT_FOUND');
+
+    if (user.role === 'USER' && String(order.userId._id) !== String(user._id)) {
+      throw new AppError('Access denied to this order.', 403, 'FORBIDDEN');
+    }
+
+    if (user.role === 'MANAGER') {
+      const isMember = user.groupIds.some(gId => String(gId) === String(order.groupId?._id || order.groupId));
+      if (!isMember) {
+        throw new AppError('Access denied to orders outside assigned manager group.', 403, 'FORBIDDEN');
+      }
+    }
+
+    const obj = order.toObject();
+    obj.payload = order.maskedPayload;
+    return obj;
+  }
+
+  static async getUnmaskedPayload(orderId: string, user: IUser) {
+    if (user.role !== 'ADMIN') {
+      throw new AppError('Privileged access required to view original unmasked payload.', 403, 'FORBIDDEN');
+    }
+
+    const order = await Order.findOne({ orderId });
+    if (!order) throw new AppError('Order not found.', 404, 'NOT_FOUND');
+
+    return {
+      orderId: order.orderId,
+      unmaskedPayload: order.payload,
+    };
+  }
+}
