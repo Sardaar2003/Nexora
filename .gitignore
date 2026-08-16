@@ -9,9 +9,9 @@ build/
 backend/dist/
 frontend/dist/
 
-# Logs
+# Logs (Root only)
 *.log
-logs/
+/logs/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
