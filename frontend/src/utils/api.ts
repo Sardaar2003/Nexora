@@ -9,20 +9,47 @@ export const api = axios.create({
   },
 });
 
+type LoadingListener = (loading: boolean, config?: any) => void;
+const loadingListeners: Set<LoadingListener> = new Set();
+
+export const subscribeApiLoading = (listener: LoadingListener) => {
+  loadingListeners.add(listener);
+  return () => {
+    loadingListeners.delete(listener);
+  };
+};
+
+const notifyLoading = (loading: boolean, config?: any) => {
+  // Exclude order submission requests as specifically requested by user
+  const isOrderSubmit = (config?.url?.includes('/orders') || config?.url?.includes('/submit')) && config?.method?.toLowerCase() === 'post';
+  if (isOrderSubmit || config?.skipGlobalModal) {
+    return;
+  }
+  loadingListeners.forEach((fn) => fn(loading, config));
+};
+
 api.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem('nexora_token');
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
+    notifyLoading(true, config);
     return config;
   },
-  (error) => Promise.reject(error)
+  (error) => {
+    notifyLoading(false);
+    return Promise.reject(error);
+  }
 );
 
 api.interceptors.response.use(
-  (response) => response.data,
+  (response) => {
+    notifyLoading(false, response.config);
+    return response.data;
+  },
   (error) => {
+    notifyLoading(false, error.config);
     const message = error.response?.data?.error?.message || error.message || 'An unexpected error occurred';
     const code = error.response?.data?.error?.code || 'UNKNOWN_ERROR';
     const fields = error.response?.data?.error?.fields;
