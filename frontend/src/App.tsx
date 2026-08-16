@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -6,13 +6,22 @@ import { AppLayout } from './layouts/AppLayout';
 import { LoginPage } from './features/auth/LoginPage';
 import { RegisterPage } from './features/auth/RegisterPage';
 import { DashboardPage } from './features/dashboard/DashboardPage';
-import { OrderSubmitPage } from './features/orders/OrderSubmitPage';
-import { OrderHistoryPage } from './features/orders/OrderHistoryPage';
-import { AnalyticsPage } from './features/analytics/AnalyticsPage';
-import { UserManagementPage } from './features/users/UserManagementPage';
-import { GroupManagementPage } from './features/groups/GroupManagementPage';
-import { ApiLogsPage } from './features/logs/ApiLogsPage';
-import { ProfilePage } from './features/profile/ProfilePage';
+
+// Code-split heavy secondary pages for fast initial bundle loading
+const OrderSubmitPage = lazy(() => import('./features/orders/OrderSubmitPage').then(m => ({ default: m.OrderSubmitPage })));
+const OrderHistoryPage = lazy(() => import('./features/orders/OrderHistoryPage').then(m => ({ default: m.OrderHistoryPage })));
+const AnalyticsPage = lazy(() => import('./features/analytics/AnalyticsPage').then(m => ({ default: m.AnalyticsPage })));
+const UserManagementPage = lazy(() => import('./features/users/UserManagementPage').then(m => ({ default: m.UserManagementPage })));
+const GroupManagementPage = lazy(() => import('./features/groups/GroupManagementPage').then(m => ({ default: m.GroupManagementPage })));
+const ApiLogsPage = lazy(() => import('./features/logs/ApiLogsPage').then(m => ({ default: m.ApiLogsPage })));
+const ProfilePage = lazy(() => import('./features/profile/ProfilePage').then(m => ({ default: m.ProfilePage })));
+
+const LoadingFallback: React.FC = () => (
+  <div className="py-12 flex flex-col items-center justify-center space-y-3">
+    <div className="w-8 h-8 border-4 border-brand-500/20 border-t-brand-500 rounded-full animate-spin" />
+    <span className="text-xs text-slate-500 font-mono animate-pulse">Loading NEXORA Module...</span>
+  </div>
+);
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode; permission?: string }> = ({ children, permission }) => {
   const { user, token, loading, hasPermission } = useAuth();
@@ -56,98 +65,100 @@ const PublicOnlyRoute: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
 export const AppContent: React.FC = () => {
   return (
-    <Routes>
-      <Route
-        path="/login"
-        element={
-          <PublicOnlyRoute>
-            <LoginPage />
-          </PublicOnlyRoute>
-        }
-      />
-      <Route
-        path="/register"
-        element={
-          <PublicOnlyRoute>
-            <RegisterPage />
-          </PublicOnlyRoute>
-        }
-      />
+    <Suspense fallback={<LoadingFallback />}>
+      <Routes>
+        <Route
+          path="/login"
+          element={
+            <PublicOnlyRoute>
+              <LoginPage />
+            </PublicOnlyRoute>
+          }
+        />
+        <Route
+          path="/register"
+          element={
+            <PublicOnlyRoute>
+              <RegisterPage />
+            </PublicOnlyRoute>
+          }
+        />
 
-      <Route
-        path="/dashboard"
-        element={
-          <ProtectedRoute permission="dashboard:view:self">
-            <DashboardPage />
-          </ProtectedRoute>
-        }
-      />
+        <Route
+          path="/dashboard"
+          element={
+            <ProtectedRoute permission="dashboard:view:self">
+              <DashboardPage />
+            </ProtectedRoute>
+          }
+        />
 
-      <Route
-        path="/submit-order"
-        element={
-          <ProtectedRoute permission="orders:create">
-            <OrderSubmitPage />
-          </ProtectedRoute>
-        }
-      />
+        <Route
+          path="/submit-order"
+          element={
+            <ProtectedRoute permission="orders:create">
+              <OrderSubmitPage />
+            </ProtectedRoute>
+          }
+        />
 
-      <Route
-        path="/orders"
-        element={
-          <ProtectedRoute permission="orders:view:self">
-            <OrderHistoryPage />
-          </ProtectedRoute>
-        }
-      />
+        <Route
+          path="/orders"
+          element={
+            <ProtectedRoute permission="orders:view:self">
+              <OrderHistoryPage />
+            </ProtectedRoute>
+          }
+        />
 
-      <Route
-        path="/analytics"
-        element={
-          <ProtectedRoute permission="analytics:view">
-            <AnalyticsPage />
-          </ProtectedRoute>
-        }
-      />
+        <Route
+          path="/analytics"
+          element={
+            <ProtectedRoute permission="analytics:view">
+              <AnalyticsPage />
+            </ProtectedRoute>
+          }
+        />
 
-      <Route
-        path="/users"
-        element={
-          <ProtectedRoute permission="users:manage">
-            <UserManagementPage />
-          </ProtectedRoute>
-        }
-      />
+        <Route
+          path="/users"
+          element={
+            <ProtectedRoute permission="users:manage">
+              <UserManagementPage />
+            </ProtectedRoute>
+          }
+        />
 
-      <Route
-        path="/groups"
-        element={
-          <ProtectedRoute permission="groups:manage">
-            <GroupManagementPage />
-          </ProtectedRoute>
-        }
-      />
+        <Route
+          path="/groups"
+          element={
+            <ProtectedRoute permission="groups:manage">
+              <GroupManagementPage />
+            </ProtectedRoute>
+          }
+        />
 
-      <Route
-        path="/api-logs"
-        element={
-          <ProtectedRoute permission="api_logs:view">
-            <ApiLogsPage />
-          </ProtectedRoute>
-        }
-      />
+        <Route
+          path="/api-logs"
+          element={
+            <ProtectedRoute permission="api_logs:view">
+              <ApiLogsPage />
+            </ProtectedRoute>
+          }
+        />
 
-      <Route
-        path="/profile"
-        element={
-          <ProtectedRoute>
-            <ProfilePage />
-          </ProtectedRoute>
-        }
-      />
+        <Route
+          path="/profile"
+          element={
+            <ProtectedRoute>
+              <ProfilePage />
+            </ProtectedRoute>
+          }
+        />
 
-      <Route path="*" element={<Navigate to="/dashboard" replace />} />
-    </Routes>
+        <Route path="*" element={<Navigate to="/dashboard" replace />} />
+      </Routes>
+    </Suspense>
   );
 };
 
