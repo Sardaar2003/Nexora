@@ -2,8 +2,6 @@ import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
-import { DataLoadingProvider } from './context/DataLoadingContext';
-import { DataLoadingModal } from './components/ui/DataLoadingModal';
 import { AppLayout } from './layouts/AppLayout';
 import { LoginPage } from './features/auth/LoginPage';
 import { RegisterPage } from './features/auth/RegisterPage';
@@ -19,11 +17,9 @@ const ApiLogsPage = lazy(() => import('./features/logs/ApiLogsPage').then(m => (
 const ProfilePage = lazy(() => import('./features/profile/ProfilePage').then(m => ({ default: m.ProfilePage })));
 
 const LoadingFallback: React.FC = () => (
-  <DataLoadingModal
-    isOpen={true}
-    title="Loading NEXORA Module..."
-    subtitle="Fetching component bundles and routing metadata"
-  />
+  <div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-400 text-xs font-mono">
+    Loading NEXORA Module...
+  </div>
 );
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode; permission?: string }> = ({ children, permission }) => {
@@ -31,11 +27,9 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode; permission?: string 
 
   if (loading) {
     return (
-      <DataLoadingModal
-        isOpen={true}
-        title="Authenticating NEXORA Session..."
-        subtitle="Verifying auth credentials and security tokens"
-      />
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-400 text-xs font-mono">
+        Authenticating NEXORA Session...
+      </div>
     );
   }
 
@@ -171,11 +165,9 @@ export default function App() {
   return (
     <ThemeProvider>
       <AuthProvider>
-        <DataLoadingProvider>
-          <BrowserRouter>
-            <AppContent />
-          </BrowserRouter>
-        </DataLoadingProvider>
+        <BrowserRouter>
+          <AppContent />
+        </BrowserRouter>
       </AuthProvider>
     </ThemeProvider>
   );

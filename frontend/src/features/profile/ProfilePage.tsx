@@ -1,7 +1,7 @@
 import React from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { Card } from '../../components/ui/Card';
-import { User, Shield, Mail, Phone, Calendar } from 'lucide-react';
+import { Mail, Phone, Calendar } from 'lucide-react';
 import { formatDate } from '../../utils/formatters';
 
 export const ProfilePage: React.FC = () => {
@@ -14,7 +14,7 @@ export const ProfilePage: React.FC = () => {
       <div>
         <h1 className="text-2xl font-black text-slate-900 dark:text-slate-100">User Profile</h1>
         <p className="text-xs text-slate-500 dark:text-dark-muted mt-1">
-          Account credentials, role permissions, and active group memberships.
+          Account credentials and role permissions.
         </p>
       </div>
 
