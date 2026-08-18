@@ -70,45 +70,115 @@ export class Type_ImportSalePlugin implements IOrderPlugin {
   public validate(payload: Record<string, any>): { valid: boolean; errors?: Record<string, string> } {
     const errors: Record<string, string> = {};
 
-    if (!payload.FIRSTNAME) errors.FIRSTNAME = 'First name is required.';
-    if (!payload.LASTNAME) errors.LASTNAME = 'Last name is required.';
-    if (!payload.BILLINGNAME) errors.BILLINGNAME = 'Full billing name is required.';
-    if (!payload.EMAIL) errors.EMAIL = 'Email address is required.';
-    if (!payload.PAYMETHOD) errors.PAYMETHOD = 'Payment method code is required.';
+    // 1. Basic Required Fields
+    if (!payload.FIRSTNAME || !String(payload.FIRSTNAME).trim()) errors.FIRSTNAME = 'First name is required.';
+    if (!payload.LASTNAME || !String(payload.LASTNAME).trim()) errors.LASTNAME = 'Last name is required.';
+    if (!payload.BILLINGNAME || !String(payload.BILLINGNAME).trim()) errors.BILLINGNAME = 'Full billing name is required.';
 
-    if (payload.PAYMETHOD === 'CH') {
-      if (!payload.ACCTNUM) errors.ACCTNUM = 'Bank account number is required for ACH payments.';
-      if (!payload.ROUTENUM) {
-        errors.ROUTENUM = '9-digit bank routing number is required for ACH.';
-      } else if (!isValidABARouting(payload.ROUTENUM)) {
-        errors.ROUTENUM = 'Invalid bank routing number. Must pass Federal Reserve checksum.';
-      }
-    } else if (['VS', 'MC', 'DS', 'AX'].includes(payload.PAYMETHOD)) {
-      if (!payload.CREDNUM) {
-        errors.CREDNUM = 'Credit card number is required.';
-      } else {
-        if (!isValidLuhn(payload.CREDNUM)) {
-          errors.CREDNUM = 'Invalid card number. Failed Luhn checksum algorithm validation.';
+    // 2. Email Format Validation
+    if (!payload.EMAIL || !String(payload.EMAIL).trim()) {
+      errors.EMAIL = 'Email address is required.';
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(payload.EMAIL).trim())) {
+      errors.EMAIL = 'Invalid email address format (e.g. user@example.com).';
+    }
+
+    // 3. Billing Address Validation
+    if (!payload.BILLADDR1 || !String(payload.BILLADDR1).trim()) errors.BILLADDR1 = 'Billing address line 1 is required.';
+    if (!payload.BILLCITY || !String(payload.BILLCITY).trim()) errors.BILLCITY = 'Billing city is required.';
+    if (!payload.BILLSTATE || !String(payload.BILLSTATE).trim()) {
+      errors.BILLSTATE = 'Billing state code is required (e.g., NY, CA, AZ).';
+    } else if (!/^[A-Za-z]{2}$/.test(String(payload.BILLSTATE).trim())) {
+      errors.BILLSTATE = 'Billing state must be a 2-letter state code.';
+    }
+
+    if (!payload.BILLZIP || !String(payload.BILLZIP).trim()) {
+      errors.BILLZIP = 'Billing ZIP / Postal code is required.';
+    } else if (!/^\d{5}(-\d{4})?$/.test(String(payload.BILLZIP).trim())) {
+      errors.BILLZIP = 'Billing ZIP must be 5 digits (e.g., 85032) or 5+4 format.';
+    }
+
+    if (!payload.BILLCOUNTRY || !String(payload.BILLCOUNTRY).trim()) {
+      errors.BILLCOUNTRY = 'Billing country code is required.';
+    } else if (!/^[A-Za-z]{2}$/.test(String(payload.BILLCOUNTRY).trim())) {
+      errors.BILLCOUNTRY = 'Billing country must be a 2-letter ISO country code (e.g., US).';
+    }
+
+    // 4. Phone Validation
+    if (!payload.HOMEAREA || !String(payload.HOMEAREA).trim()) {
+      errors.HOMEAREA = 'Phone area code is required.';
+    } else if (!/^\d{3}$/.test(String(payload.HOMEAREA).trim())) {
+      errors.HOMEAREA = 'Area code must be exactly 3 numeric digits.';
+    }
+
+    if (!payload.HOMEPHONE || !String(payload.HOMEPHONE).trim()) {
+      errors.HOMEPHONE = 'Phone number is required.';
+    } else if (!/^\d{7}$/.test(String(payload.HOMEPHONE).trim().replace(/\D/g, ''))) {
+      errors.HOMEPHONE = 'Phone number must be exactly 7 numeric digits.';
+    }
+
+    // 5. Payment Method & Details Validation
+    const validPayMethods = ['CH', 'VS', 'MC', 'DS', 'AX'];
+    if (!payload.PAYMETHOD || !String(payload.PAYMETHOD).trim()) {
+      errors.PAYMETHOD = 'Payment method code is required.';
+    } else if (!validPayMethods.includes(String(payload.PAYMETHOD).toUpperCase().trim())) {
+      errors.PAYMETHOD = `Invalid Payment Method. Must be one of: ${validPayMethods.join(', ')}.`;
+    } else {
+      const paymethod = String(payload.PAYMETHOD).toUpperCase().trim();
+
+      if (paymethod === 'CH') {
+        if (!payload.ACCTNUM || !String(payload.ACCTNUM).trim()) {
+          errors.ACCTNUM = 'Bank account number is required for ACH payments.';
+        } else if (!/^\d{4,17}$/.test(String(payload.ACCTNUM).trim())) {
+          errors.ACCTNUM = 'Bank account number must be between 4 and 17 numeric digits.';
+        }
+
+        if (!payload.ROUTENUM || !String(payload.ROUTENUM).trim()) {
+          errors.ROUTENUM = '9-digit bank routing number is required for ACH.';
+        } else if (!isValidABARouting(String(payload.ROUTENUM).trim())) {
+          errors.ROUTENUM = 'Invalid bank routing number. Must pass Federal Reserve checksum.';
+        }
+      } else if (['VS', 'MC', 'DS', 'AX'].includes(paymethod)) {
+        if (!payload.CREDNUM || !String(payload.CREDNUM).trim()) {
+          errors.CREDNUM = 'Credit card number is required.';
         } else {
-          const detected = detectCardBrand(payload.CREDNUM);
-          if (detected !== 'UNKNOWN' && detected !== payload.PAYMETHOD) {
-            errors.CREDNUM = `Card number prefix matches ${detected}, but selected Payment Method is ${payload.PAYMETHOD}. Please align card brand with Payment Method.`;
+          const cardDigits = String(payload.CREDNUM).replace(/\D/g, '');
+          if (!isValidLuhn(cardDigits)) {
+            errors.CREDNUM = 'Invalid card number. Failed Luhn checksum algorithm validation.';
+          } else {
+            const detected = detectCardBrand(cardDigits);
+            if (detected !== 'UNKNOWN' && detected !== paymethod) {
+              errors.CREDNUM = `Card number prefix matches ${detected}, but selected Payment Method is ${paymethod}. Please align card brand with Payment Method.`;
+            }
+          }
+        }
+
+        // Expiration Date (MMYY format and MM range check 01-12)
+        if (!payload.CREDEXP || !String(payload.CREDEXP).trim()) {
+          errors.CREDEXP = 'Expiration date (MMYY) is required.';
+        } else {
+          const expStr = String(payload.CREDEXP).trim();
+          if (!/^(0[1-9]|1[0-2])\d{2}$/.test(expStr)) {
+            errors.CREDEXP = 'Expiration date must be 4 digits (MMYY) with a valid month (01-12).';
+          }
+        }
+
+        // CVV Validation
+        if (!payload.CVV2 || !String(payload.CVV2).trim()) {
+          errors.CVV2 = 'CVV security code is required.';
+        } else {
+          const cvvStr = String(payload.CVV2).trim();
+          if (!/^\d{3,4}$/.test(cvvStr)) {
+            errors.CVV2 = 'CVV security code must be 3 or 4 numeric digits.';
           }
         }
       }
-
-      if (!payload.CREDEXP || String(payload.CREDEXP).length !== 4) {
-        errors.CREDEXP = 'Expiration date must be 4 digits (MMYY).';
-      }
-      if (!payload.CVV2 || String(payload.CVV2).length < 3 || String(payload.CVV2).length > 4) {
-        errors.CVV2 = 'CVV security code must be 3 or 4 digits.';
-      }
     }
 
-    if (!payload.PRODID) errors.PRODID = 'Product ID is required.';
-    if (!payload.PROMOID) errors.PROMOID = 'Promotion ID is required.';
-    if (!payload.COMPANYID) errors.COMPANYID = 'Company ID is required.';
-    if (!payload.SOURCEID) errors.SOURCEID = 'Traffic source ID is required.';
+    // 6. Campaign & Product Identifiers
+    if (!payload.PRODID || !String(payload.PRODID).trim()) errors.PRODID = 'Product ID is required.';
+    if (!payload.PROMOID || !String(payload.PROMOID).trim()) errors.PROMOID = 'Promotion ID is required.';
+    if (!payload.COMPANYID || !String(payload.COMPANYID).trim()) errors.COMPANYID = 'Company ID is required.';
+    if (!payload.SOURCEID || !String(payload.SOURCEID).trim()) errors.SOURCEID = 'Traffic source ID is required.';
 
     return {
       valid: Object.keys(errors).length === 0,
