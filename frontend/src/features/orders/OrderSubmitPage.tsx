@@ -208,20 +208,145 @@ export const OrderSubmitPage: React.FC = () => {
     }
   };
 
+  const AUTOCOMPLETE_MAP: Record<string, string> = {
+    FIRSTNAME: 'given-name',
+    LASTNAME: 'family-name',
+    BILLINGNAME: 'name',
+    EMAIL: 'email',
+    HOMEAREA: 'tel-area-code',
+    HOMEPHONE: 'tel-local',
+    BILLADDR1: 'address-line1',
+    BILLADDR2: 'address-line2',
+    BILLCITY: 'address-level2',
+    BILLSTATE: 'address-level1',
+    BILLZIP: 'postal-code',
+    BILLCOUNTRY: 'country',
+    CREDNUM: 'cc-number',
+    CREDEXP: 'cc-exp',
+    CVV2: 'cc-csc',
+  };
+
+  const validateSingleField = (name: string, value: any, currentFormData: Record<string, any>): string | null => {
+    const valStr = value !== undefined && value !== null ? String(value).trim() : '';
+
+    const fieldDef = selectedType?.formSchema.find((f: any) => f.name === name);
+    if (fieldDef?.required && !valStr) {
+      return `${fieldDef.label} is required.`;
+    }
+
+    if (!valStr) return null;
+
+    if (name === 'EMAIL') {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(valStr)) {
+        return 'Invalid email address format (e.g. user@example.com).';
+      }
+    }
+
+    if (name === 'BILLSTATE') {
+      if (!/^[A-Za-z]{2}$/.test(valStr)) {
+        return 'State must be a 2-letter state code (e.g., NY, CA, AZ).';
+      }
+    }
+
+    if (name === 'BILLZIP') {
+      if (!/^\d{5}(-\d{4})?$/.test(valStr)) {
+        return 'ZIP code must be 5 digits (e.g., 85032) or 5+4 format.';
+      }
+    }
+
+    if (name === 'BILLCOUNTRY') {
+      if (!/^[A-Za-z]{2}$/.test(valStr)) {
+        return 'Country must be a 2-letter ISO country code (e.g., US).';
+      }
+    }
+
+    if (name === 'HOMEAREA') {
+      if (!/^\d{3}$/.test(valStr)) {
+        return 'Area code must be exactly 3 numeric digits.';
+      }
+    }
+
+    if (name === 'HOMEPHONE') {
+      const digitsOnly = valStr.replace(/\D/g, '');
+      if (digitsOnly.length !== 7) {
+        return 'Phone number must be exactly 7 numeric digits.';
+      }
+    }
+
+    if (selectedType?.typeId === 'TYPE_IMPORT_SALE') {
+      const paymethod = currentFormData.PAYMETHOD || formData.PAYMETHOD;
+
+      if (name === 'CREDNUM' && ['VS', 'MC', 'DS', 'AX'].includes(paymethod)) {
+        const cardDigits = valStr.replace(/\D/g, '');
+        if (!isValidLuhnClient(cardDigits)) {
+          return 'Invalid Credit Card Number. Failed Luhn checksum algorithm validation.';
+        }
+        const detected = detectCardBrandClient(cardDigits);
+        if (detected !== 'UNKNOWN' && detected !== paymethod) {
+          return `Card prefix matches ${detected}, but selected Payment Method is ${paymethod}. Please align Payment Method with card type.`;
+        }
+      }
+
+      if (name === 'CREDEXP' && ['VS', 'MC', 'DS', 'AX'].includes(paymethod)) {
+        if (!/^(0[1-9]|1[0-2])\d{2}$/.test(valStr)) {
+          return 'Expiration date must be 4 digits (MMYY) with a valid month (01-12).';
+        }
+      }
+
+      if (name === 'CVV2' && ['VS', 'MC', 'DS', 'AX'].includes(paymethod)) {
+        if (!/^\d{3,4}$/.test(valStr)) {
+          return 'CVV security code must be 3 or 4 numeric digits.';
+        }
+      }
+
+      if (name === 'ROUTENUM' && paymethod === 'CH') {
+        if (!isValidABARoutingClient(valStr)) {
+          return 'Invalid Routing Number. Failed Federal Reserve 9-digit checksum.';
+        }
+      }
+
+      if (name === 'ACCTNUM' && paymethod === 'CH') {
+        if (!/^\d{4,17}$/.test(valStr)) {
+          return 'Bank account number must be between 4 and 17 numeric digits.';
+        }
+      }
+    }
+
+    return null;
+  };
+
   const handleInputChange = (name: string, value: any) => {
     const isFixedField = selectedType?.fixedFields && name in selectedType.fixedFields;
     if ((name === 'TRACKINGID' || isFixedField || ['PRODID', 'PROMOID'].includes(name)) && selectedType?.typeId === 'TYPE_IMPORT_SALE') {
       return;
     }
 
-    setFormData((prev) => ({ ...prev, [name]: value }));
-    if (errors[name]) {
-      setErrors((prev) => {
-        const copy = { ...prev };
+    const updated = { ...formData, [name]: value };
+    setFormData(updated);
+
+    const singleError = validateSingleField(name, value, updated);
+    setErrors((prev) => {
+      const copy = { ...prev };
+      if (singleError) {
+        copy[name] = singleError;
+      } else {
         delete copy[name];
-        return copy;
-      });
-    }
+      }
+      return copy;
+    });
+  };
+
+  const handleInputBlur = (name: string, value: any) => {
+    const singleError = validateSingleField(name, value, formData);
+    setErrors((prev) => {
+      const copy = { ...prev };
+      if (singleError) {
+        copy[name] = singleError;
+      } else {
+        delete copy[name];
+      }
+      return copy;
+    });
   };
 
   const validateForm = () => {
@@ -230,36 +355,23 @@ export const OrderSubmitPage: React.FC = () => {
 
     selectedType.formSchema.forEach((field: any) => {
       if (field.disabled) return;
+      const isFixedByAdmin = selectedType.fixedFields && field.name in selectedType.fixedFields;
+      if (isFixedByAdmin || field.name === 'TRACKINGID') return;
 
       const val = formData[field.name];
-      if (field.required && (val === undefined || val === null || String(val).trim() === '')) {
-        newErrors[field.name] = `${field.label} is required.`;
+      const err = validateSingleField(field.name, val, formData);
+      if (err) {
+        newErrors[field.name] = err;
       }
     });
 
-    if (selectedType.typeId === 'TYPE_IMPORT_SALE') {
-      const paymethod = formData.PAYMETHOD;
-
-      if (paymethod === 'CH') {
-        if (formData.ROUTENUM && !isValidABARoutingClient(formData.ROUTENUM)) {
-          newErrors.ROUTENUM = 'Invalid Routing Number. Failed Federal Reserve 9-digit checksum.';
-        }
-      } else if (['VS', 'MC', 'DS', 'AX'].includes(paymethod)) {
-        if (formData.CREDNUM) {
-          if (!isValidLuhnClient(formData.CREDNUM)) {
-            newErrors.CREDNUM = 'Invalid Credit Card Number. Failed Luhn checksum validation algorithm.';
-          } else {
-            const detected = detectCardBrandClient(formData.CREDNUM);
-            if (detected !== 'UNKNOWN' && detected !== paymethod) {
-              newErrors.CREDNUM = `Card prefix matches ${detected}, but selected Payment Method is ${paymethod}. Please align Payment Method with card type.`;
-            }
-          }
-        }
-      }
-    }
-
     setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    if (Object.keys(newErrors).length > 0) {
+      setSubmitError('⚠️ Autofill & Validation Warning: One or more fields do not meet validation requirements. Please fix the highlighted errors.');
+      return false;
+    }
+    setSubmitError(null);
+    return true;
   };
 
   const handleOpenSubmitConfirmation = (e: React.FormEvent) => {
@@ -728,6 +840,8 @@ export const OrderSubmitPage: React.FC = () => {
                             type={field.type === 'password' && isFixedOrAuto ? 'text' : field.type}
                             value={isFixedByAdmin ? fixedVal : formData[field.name] || ''}
                             onChange={(e) => handleInputChange(field.name, e.target.value)}
+                            onBlur={(e) => handleInputBlur(field.name, e.target.value)}
+                            autoComplete={AUTOCOMPLETE_MAP[field.name] || 'on'}
                             placeholder={field.placeholder}
                             error={errors[field.name]}
                             readOnly={isFixedOrAuto}
