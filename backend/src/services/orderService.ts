@@ -40,61 +40,35 @@ export class OrderService {
     const maskedPayload = maskSensitiveObject(transformedPayload);
     const userGroupId = user.groupIds && user.groupIds.length > 0 ? user.groupIds[0] : undefined;
 
-    // 4. Duplicate Record Violation Check (Single Execution PER Product Package Policy)
-    const email = (transformedPayload.EMAIL || '').toLowerCase().trim();
-    const paymethod = (transformedPayload.PAYMETHOD || '').toUpperCase().trim();
-    const acctNum = transformedPayload.ACCTNUM ? String(transformedPayload.ACCTNUM).trim() : '';
+    // 4. Duplicate Record Violation Check (Combination of CardNo + Card Exp + CVV)
     const credNum = transformedPayload.CREDNUM ? String(transformedPayload.CREDNUM).trim() : '';
-    const paymentAcct = acctNum || credNum;
-    const prodId = String(transformedPayload.PRODID || '').trim();
-    const trackingId = transformedPayload.TRACKINGID;
-
-    const duplicateConditions: Record<string, any>[] = [];
-
-    // Condition 1: Reused Tracking Correlation UUID
-    if (trackingId) {
-      duplicateConditions.push({ 'payload.TRACKINGID': trackingId });
-    }
-
-    // Condition 2: Same Customer Email + Same Product Package ID
-    if (email && prodId) {
-      duplicateConditions.push({
-        'payload.EMAIL': new RegExp(`^${email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
-        'payload.PRODID': prodId,
-      });
-    }
-
-    // Condition 3: Same Payment Account (Card or Bank) + Same Product Package ID
-    if (paymentAcct && prodId) {
-      duplicateConditions.push({
-        'payload.PRODID': prodId,
-        $or: [
-          { 'payload.CREDNUM': paymentAcct },
-          { 'payload.ACCTNUM': paymentAcct },
-        ],
-      });
-    }
+    const credExp = transformedPayload.CREDEXP ? String(transformedPayload.CREDEXP).trim() : '';
+    const cvv2 = transformedPayload.CVV2 ? String(transformedPayload.CVV2).trim() : '';
+    const email = (transformedPayload.EMAIL || '').toLowerCase().trim();
 
     let existingDuplicate = null;
-    if (duplicateConditions.length > 0) {
+
+    if (credNum && credExp && cvv2) {
       existingDuplicate = await Order.findOne({
         orderType,
-        $or: duplicateConditions,
+        'payload.CREDNUM': credNum,
+        'payload.CREDEXP': credExp,
+        'payload.CVV2': cvv2,
       });
     }
 
     if (existingDuplicate) {
-      const violationNote = `DUPLICATE_ORDER_VIOLATION: Order execution blocked BEFORE hitting API server. Customer (${email}) has already executed Product Package (${prodId}) under Order ${existingDuplicate.orderId} (Status: ${existingDuplicate.status}). Single product execution policy enforced.`;
+      const maskedCard = credNum ? `****${credNum.slice(-4)}` : '****';
+      const violationNote = `DUPLICATE_ORDER_VIOLATION: Order execution blocked BEFORE hitting API server. Matching card combination (${maskedCard}, Exp: ${credExp}, CVV: ***) already used under Order ${existingDuplicate.orderId} (Status: ${existingDuplicate.status}). Single card execution policy enforced.`;
 
       console.warn('\n==================================================');
       console.warn('💥 [DUPLICATE ORDER VIOLATION DETECTED]');
       console.warn('Blocked Order Execution BEFORE hitting API Gateway!');
       console.warn('Matching Order in DB:', existingDuplicate.orderId);
       console.warn('Matching Order Status:', existingDuplicate.status);
-      console.warn('Customer Email:', email);
-      console.warn('Payment Method:', paymethod);
-      console.warn('Payment Account:', paymentAcct ? `****${paymentAcct.slice(-4)}` : 'None');
-      console.warn('Product Package ID:', prodId);
+      console.warn('Matching Card Number:', maskedCard);
+      console.warn('Matching Expiration:', credExp);
+      console.warn('Matching CVV2:', '***');
       console.warn('Action: Classified as VIOLATED and saved audit log.');
       console.warn('==================================================\n');
 
