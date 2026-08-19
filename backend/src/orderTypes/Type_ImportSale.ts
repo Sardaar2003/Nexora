@@ -2,7 +2,7 @@ import { IOrderPlugin, FormFieldDefinition, ExecutionContext, ExecutionResult } 
 import { OrderStatus } from '../models/Order.js';
 import { logger } from '../utils/logger.js';
 import { config } from '../config/env.js';
-import { isValidLuhn, isValidABARouting, detectCardBrand } from '../utils/validationHelpers.js';
+import { isValidLuhn, isValidABARouting, detectCardBrand, normalizeState, normalizeCountry } from '../utils/validationHelpers.js';
 
 export class Type_ImportSalePlugin implements IOrderPlugin {
   public typeId = 'TYPE_IMPORT_SALE';
@@ -15,16 +15,16 @@ export class Type_ImportSalePlugin implements IOrderPlugin {
   public formSchema: FormFieldDefinition[] = [
     { name: 'FIRSTNAME', label: 'First Name', type: 'text', required: true, placeholder: 'John' },
     { name: 'LASTNAME', label: 'Last Name', type: 'text', required: true, placeholder: 'Doe' },
-    { name: 'BILLINGNAME', label: 'Full Billing Name', type: 'text', required: true, placeholder: 'John Doe' },
+    { name: 'BILLINGNAME', label: 'Full Billing Name', type: 'text', required: false, placeholder: 'John Doe' },
     { name: 'EMAIL', label: 'Email Address', type: 'text', required: true, placeholder: 'john.doe@example.com' },
     { name: 'HOMEAREA', label: 'Phone Area Code (3 Digits)', type: 'text', required: true, placeholder: '555' },
     { name: 'HOMEPHONE', label: 'Phone Number (7 Digits)', type: 'text', required: true, placeholder: '5551234' },
     { name: 'BILLADDR1', label: 'Billing Address Line 1', type: 'text', required: true, placeholder: '123 Main Street' },
     { name: 'BILLADDR2', label: 'Billing Address Line 2', type: 'text', required: false, placeholder: 'Suite 400' },
     { name: 'BILLCITY', label: 'Billing City', type: 'text', required: true, placeholder: 'Anytown' },
-    { name: 'BILLSTATE', label: 'Billing State (2-Letter Code)', type: 'text', required: true, placeholder: 'NY' },
+    { name: 'BILLSTATE', label: 'Billing State (2-Letter Code or State Name)', type: 'text', required: true, placeholder: 'AZ or Arizona' },
     { name: 'BILLZIP', label: 'Billing ZIP / Postal Code', type: 'text', required: true, placeholder: '10001' },
-    { name: 'BILLCOUNTRY', label: 'Billing Country Code (2-Letter ISO)', type: 'text', required: true, placeholder: 'US' },
+    { name: 'BILLCOUNTRY', label: 'Billing Country Code (2-Letter ISO or Full Name)', type: 'text', required: true, placeholder: 'US or United States' },
     {
       name: 'PAYMETHOD',
       label: 'Payment Method',
@@ -73,7 +73,6 @@ export class Type_ImportSalePlugin implements IOrderPlugin {
     // 1. Basic Required Fields
     if (!payload.FIRSTNAME || !String(payload.FIRSTNAME).trim()) errors.FIRSTNAME = 'First name is required.';
     if (!payload.LASTNAME || !String(payload.LASTNAME).trim()) errors.LASTNAME = 'Last name is required.';
-    if (!payload.BILLINGNAME || !String(payload.BILLINGNAME).trim()) errors.BILLINGNAME = 'Full billing name is required.';
 
     // 2. Email Format Validation
     if (!payload.EMAIL || !String(payload.EMAIL).trim()) {
@@ -82,13 +81,15 @@ export class Type_ImportSalePlugin implements IOrderPlugin {
       errors.EMAIL = 'Invalid email address format (e.g. user@example.com).';
     }
 
-    // 3. Billing Address Validation
+    // 3. Billing Address Validation (with State & Country Normalization)
     if (!payload.BILLADDR1 || !String(payload.BILLADDR1).trim()) errors.BILLADDR1 = 'Billing address line 1 is required.';
     if (!payload.BILLCITY || !String(payload.BILLCITY).trim()) errors.BILLCITY = 'Billing city is required.';
-    if (!payload.BILLSTATE || !String(payload.BILLSTATE).trim()) {
-      errors.BILLSTATE = 'Billing state code is required (e.g., NY, CA, AZ).';
-    } else if (!/^[A-Za-z]{2}$/.test(String(payload.BILLSTATE).trim())) {
-      errors.BILLSTATE = 'Billing state must be a 2-letter state code.';
+
+    const normState = normalizeState(payload.BILLSTATE);
+    if (!normState) {
+      errors.BILLSTATE = 'Billing state is required (e.g. AZ or Arizona).';
+    } else if (!/^[A-Za-z]{2}$/.test(normState)) {
+      errors.BILLSTATE = 'Billing state could not be resolved to a 2-letter state code.';
     }
 
     if (!payload.BILLZIP || !String(payload.BILLZIP).trim()) {
@@ -97,10 +98,11 @@ export class Type_ImportSalePlugin implements IOrderPlugin {
       errors.BILLZIP = 'Billing ZIP must be 5 digits (e.g., 85032) or 5+4 format.';
     }
 
-    if (!payload.BILLCOUNTRY || !String(payload.BILLCOUNTRY).trim()) {
-      errors.BILLCOUNTRY = 'Billing country code is required.';
-    } else if (!/^[A-Za-z]{2}$/.test(String(payload.BILLCOUNTRY).trim())) {
-      errors.BILLCOUNTRY = 'Billing country must be a 2-letter ISO country code (e.g., US).';
+    const normCountry = normalizeCountry(payload.BILLCOUNTRY);
+    if (!normCountry) {
+      errors.BILLCOUNTRY = 'Billing country code is required (e.g. US or United States).';
+    } else if (!/^[A-Za-z]{2}$/.test(normCountry)) {
+      errors.BILLCOUNTRY = 'Billing country could not be resolved to a 2-letter country code.';
     }
 
     // 4. Phone Validation
@@ -187,19 +189,24 @@ export class Type_ImportSalePlugin implements IOrderPlugin {
   }
 
   public transform(payload: Record<string, any>): Record<string, any> {
+    const firstName = String(payload.FIRSTNAME || '').trim();
+    const lastName = String(payload.LASTNAME || '').trim();
+    const rawBillingName = String(payload.BILLINGNAME || '').trim();
+    const billingName = rawBillingName || `${firstName} ${lastName}`.trim();
+
     return {
-      FIRSTNAME: String(payload.FIRSTNAME || '').trim(),
-      LASTNAME: String(payload.LASTNAME || '').trim(),
-      BILLINGNAME: String(payload.BILLINGNAME || '').trim(),
+      FIRSTNAME: firstName,
+      LASTNAME: lastName,
+      BILLINGNAME: billingName,
       EMAIL: String(payload.EMAIL || '').toLowerCase().trim(),
       HOMEAREA: String(payload.HOMEAREA || '').trim(),
       HOMEPHONE: String(payload.HOMEPHONE || '').trim(),
       BILLADDR1: String(payload.BILLADDR1 || '').trim(),
       BILLADDR2: String(payload.BILLADDR2 || '').trim(),
       BILLCITY: String(payload.BILLCITY || '').trim(),
-      BILLSTATE: String(payload.BILLSTATE || '').toUpperCase().trim(),
+      BILLSTATE: normalizeState(payload.BILLSTATE),
       BILLZIP: String(payload.BILLZIP || '').trim(),
-      BILLCOUNTRY: String(payload.BILLCOUNTRY || 'US').toUpperCase().trim(),
+      BILLCOUNTRY: normalizeCountry(payload.BILLCOUNTRY),
       PAYMETHOD: String(payload.PAYMETHOD || '').toUpperCase().trim(),
       ACCTNUM: payload.ACCTNUM ? String(payload.ACCTNUM).trim() : undefined,
       ROUTENUM: payload.ROUTENUM ? String(payload.ROUTENUM).trim() : undefined,

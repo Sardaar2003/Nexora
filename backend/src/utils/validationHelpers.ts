@@ -65,3 +65,52 @@ export function maskAccountNumber(acct: string): string {
   if (digits.length <= 4) return '****';
   return '*'.repeat(digits.length - 4) + digits.slice(-4);
 }
+
+const US_STATE_MAP: Record<string, string> = {
+  ALABAMA: 'AL', ALASKA: 'AK', ARIZONA: 'AZ', ARKANSAS: 'AR', CALIFORNIA: 'CA',
+  COLORADO: 'CO', CONNECTICUT: 'CT', DELAWARE: 'DE', FLORIDA: 'FL', GEORGIA: 'GA',
+  HAWAII: 'HI', IDAHO: 'ID', ILLINOIS: 'IL', INDIANA: 'IN', IOWA: 'IA',
+  KANSAS: 'KS', KENTUCKY: 'KY', LOUISIANA: 'LA', MAINE: 'ME', MARYLAND: 'MD',
+  MASSACHUSETTS: 'MA', MICHIGAN: 'MI', MINNESOTA: 'MN', MISSISSIPPI: 'MS', MISSOURI: 'MO',
+  MONTANA: 'MT', NEBRASKA: 'NE', NEVADA: 'NV', NEWHAMPSHIRE: 'NH', NEWJERSEY: 'NJ',
+  NEWMEXICO: 'NM', NEWYORK: 'NY', NORTHCAROLINA: 'NC', NORTHDAKOTA: 'ND', OHIO: 'OH',
+  OKLAHOMA: 'OK', OREGON: 'OR', PENNSYLVANIA: 'PA', RHODEISLAND: 'RI', SOUTHCAROLINA: 'SC',
+  SOUTHDAKOTA: 'SD', TENNESSEE: 'TN', TEXAS: 'TX', UTAH: 'UT', VERMONT: 'VT',
+  VIRGINIA: 'VA', WASHINGTON: 'WA', WESTVIRGINIA: 'WV', WISCONSIN: 'WI', WYOMING: 'WY',
+  DISTRICTOFCOLUMBIA: 'DC', PUERTORICO: 'PR',
+};
+
+const COUNTRY_MAP: Record<string, string> = {
+  UNITEDSTATES: 'US',
+  UNITEDSTATESOFAMERICA: 'US',
+  USA: 'US',
+  US: 'US',
+  CANADA: 'CA',
+  MEXICO: 'MX',
+  UNITEDKINGDOM: 'GB',
+  GREATBRITAIN: 'GB',
+  UK: 'GB',
+  AUSTRALIA: 'AU',
+};
+
+/**
+ * Normalize state input (e.g., "Arizona" -> "AZ", "AZ" -> "AZ")
+ */
+export function normalizeState(input?: string): string {
+  if (!input) return '';
+  const trimmed = String(input).trim();
+  if (/^[A-Za-z]{2}$/.test(trimmed)) return trimmed.toUpperCase();
+  const sanitizedKey = trimmed.toUpperCase().replace(/[^A-Z]/g, '');
+  return US_STATE_MAP[sanitizedKey] || trimmed.slice(0, 2).toUpperCase();
+}
+
+/**
+ * Normalize country input (e.g., "United States" -> "US", "USA" -> "US")
+ */
+export function normalizeCountry(input?: string): string {
+  if (!input) return 'US';
+  const trimmed = String(input).trim();
+  if (/^[A-Za-z]{2}$/.test(trimmed)) return trimmed.toUpperCase();
+  const sanitizedKey = trimmed.toUpperCase().replace(/[^A-Z]/g, '');
+  return COUNTRY_MAP[sanitizedKey] || trimmed.slice(0, 2).toUpperCase();
+}

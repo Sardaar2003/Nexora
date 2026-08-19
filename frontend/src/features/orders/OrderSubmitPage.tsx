@@ -226,15 +226,58 @@ export const OrderSubmitPage: React.FC = () => {
     CVV2: 'cc-csc',
   };
 
+  const US_STATE_MAP_CLIENT: Record<string, string> = {
+    ALABAMA: 'AL', ALASKA: 'AK', ARIZONA: 'AZ', ARKANSAS: 'AR', CALIFORNIA: 'CA',
+    COLORADO: 'CO', CONNECTICUT: 'CT', DELAWARE: 'DE', FLORIDA: 'FL', GEORGIA: 'GA',
+    HAWAII: 'HI', IDAHO: 'ID', ILLINOIS: 'IL', INDIANA: 'IN', IOWA: 'IA',
+    KANSAS: 'KS', KENTUCKY: 'KY', LOUISIANA: 'LA', MAINE: 'ME', MARYLAND: 'MD',
+    MASSACHUSETTS: 'MA', MICHIGAN: 'MI', MINNESOTA: 'MN', MISSISSIPPI: 'MS', MISSOURI: 'MO',
+    MONTANA: 'MT', NEBRASKA: 'NE', NEVADA: 'NV', NEWHAMPSHIRE: 'NH', NEWJERSEY: 'NJ',
+    NEWMEXICO: 'NM', NEWYORK: 'NY', NORTHCAROLINA: 'NC', NORTHDAKOTA: 'ND', OHIO: 'OH',
+    OKLAHOMA: 'OK', OREGON: 'OR', PENNSYLVANIA: 'PA', RHODEISLAND: 'RI', SOUTHCAROLINA: 'SC',
+    SOUTHDAKOTA: 'SD', TENNESSEE: 'TN', TEXAS: 'TX', UTAH: 'UT', VERMONT: 'VT',
+    VIRGINIA: 'VA', WASHINGTON: 'WA', WESTVIRGINIA: 'WV', WISCONSIN: 'WI', WYOMING: 'WY',
+    DISTRICTOFCOLUMBIA: 'DC', PUERTORICO: 'PR',
+  };
+
+  const COUNTRY_MAP_CLIENT: Record<string, string> = {
+    UNITEDSTATES: 'US',
+    UNITEDSTATESOFAMERICA: 'US',
+    USA: 'US',
+    US: 'US',
+    CANADA: 'CA',
+    MEXICO: 'MX',
+    UNITEDKINGDOM: 'GB',
+    GREATBRITAIN: 'GB',
+    UK: 'GB',
+    AUSTRALIA: 'AU',
+  };
+
+  const normalizeStateClient = (input?: string): string => {
+    if (!input) return '';
+    const trimmed = String(input).trim();
+    if (/^[A-Za-z]{2}$/.test(trimmed)) return trimmed.toUpperCase();
+    const key = trimmed.toUpperCase().replace(/[^A-Z]/g, '');
+    return US_STATE_MAP_CLIENT[key] || trimmed.slice(0, 2).toUpperCase();
+  };
+
+  const normalizeCountryClient = (input?: string): string => {
+    if (!input) return 'US';
+    const trimmed = String(input).trim();
+    if (/^[A-Za-z]{2}$/.test(trimmed)) return trimmed.toUpperCase();
+    const key = trimmed.toUpperCase().replace(/[^A-Z]/g, '');
+    return COUNTRY_MAP_CLIENT[key] || trimmed.slice(0, 2).toUpperCase();
+  };
+
   const validateSingleField = (name: string, value: any, currentFormData: Record<string, any>): string | null => {
     const valStr = value !== undefined && value !== null ? String(value).trim() : '';
 
     const fieldDef = selectedType?.formSchema.find((f: any) => f.name === name);
-    if (fieldDef?.required && !valStr) {
+    if (fieldDef?.required && !valStr && name !== 'BILLINGNAME') {
       return `${fieldDef.label} is required.`;
     }
 
-    if (!valStr) return null;
+    if (!valStr && name !== 'BILLINGNAME') return null;
 
     if (name === 'EMAIL') {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(valStr)) {
@@ -243,8 +286,9 @@ export const OrderSubmitPage: React.FC = () => {
     }
 
     if (name === 'BILLSTATE') {
-      if (!/^[A-Za-z]{2}$/.test(valStr)) {
-        return 'State must be a 2-letter state code (e.g., NY, CA, AZ).';
+      const norm = normalizeStateClient(valStr);
+      if (!norm || !/^[A-Za-z]{2}$/.test(norm)) {
+        return 'State must be a valid 2-letter state code or full state name (e.g., Arizona -> AZ).';
       }
     }
 
@@ -255,8 +299,9 @@ export const OrderSubmitPage: React.FC = () => {
     }
 
     if (name === 'BILLCOUNTRY') {
-      if (!/^[A-Za-z]{2}$/.test(valStr)) {
-        return 'Country must be a 2-letter ISO country code (e.g., US).';
+      const norm = normalizeCountryClient(valStr);
+      if (!norm || !/^[A-Za-z]{2}$/.test(norm)) {
+        return 'Country must be a valid 2-letter ISO country code or full country name (e.g., United States -> US).';
       }
     }
 
@@ -321,10 +366,18 @@ export const OrderSubmitPage: React.FC = () => {
       return;
     }
 
-    setFormData((prev) => ({
-      ...prev,
-      [name]: value,
-    }));
+    setFormData((prev) => {
+      const updated = { ...prev, [name]: value };
+
+      // Auto-populate BILLINGNAME as FIRSTNAME + LASTNAME
+      if (name === 'FIRSTNAME' || name === 'LASTNAME') {
+        const fn = name === 'FIRSTNAME' ? value : updated.FIRSTNAME || '';
+        const ln = name === 'LASTNAME' ? value : updated.LASTNAME || '';
+        updated.BILLINGNAME = `${fn} ${ln}`.trim();
+      }
+
+      return updated;
+    });
 
     if (errors[name]) {
       setErrors((prev) => {
@@ -338,6 +391,16 @@ export const OrderSubmitPage: React.FC = () => {
   const handleInputBlur = (name: string, value: any) => {
     const isFixedField = selectedType?.fixedFields && name in selectedType.fixedFields;
     if (name === 'TRACKINGID' || isFixedField || ['PRODID', 'PROMOID'].includes(name)) return;
+
+    // Apply normalization on blur for State and Country
+    if (name === 'BILLSTATE' && value) {
+      const normState = normalizeStateClient(value);
+      setFormData((prev) => ({ ...prev, BILLSTATE: normState }));
+    }
+    if (name === 'BILLCOUNTRY' && value) {
+      const normCountry = normalizeCountryClient(value);
+      setFormData((prev) => ({ ...prev, BILLCOUNTRY: normCountry }));
+    }
 
     const singleError = validateSingleField(name, value, formData);
     setErrors((prev) => {
