@@ -2,7 +2,7 @@ import { IOrderPlugin, FormFieldDefinition, ExecutionContext, ExecutionResult } 
 import { OrderStatus } from '../models/Order.js';
 import { logger } from '../utils/logger.js';
 import { config } from '../config/env.js';
-import { isValidLuhn, isValidABARouting, detectCardBrand, normalizeState, normalizeCountry } from '../utils/validationHelpers.js';
+import { isValidLuhn, isValidABARouting, detectCardBrand, normalizeState, normalizeCountry, normalizePhone, normalizeCardExp } from '../utils/validationHelpers.js';
 
 export class Type_ImportSalePlugin implements IOrderPlugin {
   public typeId = 'TYPE_IMPORT_SALE';
@@ -105,16 +105,17 @@ export class Type_ImportSalePlugin implements IOrderPlugin {
       errors.BILLCOUNTRY = 'Billing country could not be resolved to a 2-letter country code.';
     }
 
-    // 4. Phone Validation
-    if (!payload.HOMEAREA || !String(payload.HOMEAREA).trim()) {
+    // 4. Phone Validation (with auto-splitting 10-digit phone numbers)
+    const phone = normalizePhone(payload.HOMEAREA, payload.HOMEPHONE);
+    if (!phone.homeArea) {
       errors.HOMEAREA = 'Phone area code is required.';
-    } else if (!/^\d{3}$/.test(String(payload.HOMEAREA).trim())) {
+    } else if (!/^\d{3}$/.test(phone.homeArea)) {
       errors.HOMEAREA = 'Area code must be exactly 3 numeric digits.';
     }
 
-    if (!payload.HOMEPHONE || !String(payload.HOMEPHONE).trim()) {
+    if (!phone.homePhone) {
       errors.HOMEPHONE = 'Phone number is required.';
-    } else if (!/^\d{7}$/.test(String(payload.HOMEPHONE).trim().replace(/\D/g, ''))) {
+    } else if (!/^\d{7}$/.test(phone.homePhone)) {
       errors.HOMEPHONE = 'Phone number must be exactly 7 numeric digits.';
     }
 
@@ -158,8 +159,8 @@ export class Type_ImportSalePlugin implements IOrderPlugin {
         if (!payload.CREDEXP || !String(payload.CREDEXP).trim()) {
           errors.CREDEXP = 'Expiration date (MMYY) is required.';
         } else {
-          const expStr = String(payload.CREDEXP).trim();
-          if (!/^(0[1-9]|1[0-2])\d{2}$/.test(expStr)) {
+          const normExp = normalizeCardExp(payload.CREDEXP);
+          if (!/^(0[1-9]|1[0-2])\d{2}$/.test(normExp)) {
             errors.CREDEXP = 'Expiration date must be 4 digits (MMYY) with a valid month (01-12).';
           }
         }
@@ -193,14 +194,15 @@ export class Type_ImportSalePlugin implements IOrderPlugin {
     const lastName = String(payload.LASTNAME || '').trim();
     const rawBillingName = String(payload.BILLINGNAME || '').trim();
     const billingName = rawBillingName || `${firstName} ${lastName}`.trim();
+    const phone = normalizePhone(payload.HOMEAREA, payload.HOMEPHONE);
 
     return {
       FIRSTNAME: firstName,
       LASTNAME: lastName,
       BILLINGNAME: billingName,
       EMAIL: String(payload.EMAIL || '').toLowerCase().trim(),
-      HOMEAREA: String(payload.HOMEAREA || '').trim(),
-      HOMEPHONE: String(payload.HOMEPHONE || '').trim(),
+      HOMEAREA: phone.homeArea,
+      HOMEPHONE: phone.homePhone,
       BILLADDR1: String(payload.BILLADDR1 || '').trim(),
       BILLADDR2: String(payload.BILLADDR2 || '').trim(),
       BILLCITY: String(payload.BILLCITY || '').trim(),
@@ -211,7 +213,7 @@ export class Type_ImportSalePlugin implements IOrderPlugin {
       ACCTNUM: payload.ACCTNUM ? String(payload.ACCTNUM).trim() : undefined,
       ROUTENUM: payload.ROUTENUM ? String(payload.ROUTENUM).trim() : undefined,
       CREDNUM: payload.CREDNUM ? String(payload.CREDNUM).trim() : undefined,
-      CREDEXP: payload.CREDEXP ? String(payload.CREDEXP).trim() : undefined,
+      CREDEXP: payload.CREDEXP ? normalizeCardExp(payload.CREDEXP) : undefined,
       CVV2: payload.CVV2 ? String(payload.CVV2).trim() : undefined,
       PRODID: String(payload.PRODID || '').trim(),
       PROMOID: String(payload.PROMOID || '').trim(),

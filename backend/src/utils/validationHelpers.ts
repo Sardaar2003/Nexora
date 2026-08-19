@@ -114,3 +114,60 @@ export function normalizeCountry(input?: string): string {
   const sanitizedKey = trimmed.toUpperCase().replace(/[^A-Z]/g, '');
   return COUNTRY_MAP[sanitizedKey] || trimmed.slice(0, 2).toUpperCase();
 }
+
+/**
+ * Normalize and auto-split 10-digit phone numbers into 3-digit HOMEAREA and 7-digit HOMEPHONE
+ */
+export function normalizePhone(rawArea?: string, rawPhone?: string): { homeArea: string; homePhone: string } {
+  let areaDigits = String(rawArea || '').replace(/\D/g, '');
+  let phoneDigits = String(rawPhone || '').replace(/\D/g, '');
+
+  if (phoneDigits.length === 11 && phoneDigits.startsWith('1')) {
+    phoneDigits = phoneDigits.slice(1);
+  }
+  if (areaDigits.length === 11 && areaDigits.startsWith('1')) {
+    areaDigits = areaDigits.slice(1);
+  }
+
+  if (phoneDigits.length === 10) {
+    areaDigits = phoneDigits.slice(0, 3);
+    phoneDigits = phoneDigits.slice(3, 10);
+  } else if (areaDigits.length === 10) {
+    phoneDigits = areaDigits.slice(3, 10);
+    areaDigits = areaDigits.slice(0, 3);
+  }
+
+  return {
+    homeArea: areaDigits.slice(0, 3),
+    homePhone: phoneDigits.slice(0, 7),
+  };
+}
+
+/**
+ * Normalize Card Expiration Date to 4-digit MMYY format (e.g. "06/31" -> "0631", "6/2031" -> "0631", "631" -> "0631")
+ */
+export function normalizeCardExp(input?: string): string {
+  if (!input) return '';
+  const trimmed = String(input).trim();
+  if (!trimmed) return '';
+
+  if (/[\/\-\s]/.test(trimmed)) {
+    const parts = trimmed.split(/[\/\-\s]+/).filter(Boolean);
+    if (parts.length >= 2) {
+      const month = parts[0].padStart(2, '0');
+      let year = parts[1];
+      if (year.length === 4) year = year.slice(-2);
+      return `${month}${year}`;
+    }
+  }
+
+  const digits = trimmed.replace(/\D/g, '');
+  if (digits.length === 3) {
+    return `0${digits}`;
+  }
+  if (digits.length === 6) {
+    return `${digits.slice(0, 2)}${digits.slice(-2)}`;
+  }
+
+  return digits;
+}

@@ -269,6 +269,49 @@ export const OrderSubmitPage: React.FC = () => {
     return COUNTRY_MAP_CLIENT[key] || trimmed.slice(0, 2).toUpperCase();
   };
 
+  const normalizePhoneClient = (rawArea?: string, rawPhone?: string): { homeArea: string; homePhone: string } => {
+    let areaDigits = String(rawArea || '').replace(/\D/g, '');
+    let phoneDigits = String(rawPhone || '').replace(/\D/g, '');
+
+    if (phoneDigits.length === 11 && phoneDigits.startsWith('1')) phoneDigits = phoneDigits.slice(1);
+    if (areaDigits.length === 11 && areaDigits.startsWith('1')) areaDigits = areaDigits.slice(1);
+
+    if (phoneDigits.length === 10) {
+      areaDigits = phoneDigits.slice(0, 3);
+      phoneDigits = phoneDigits.slice(3, 10);
+    } else if (areaDigits.length === 10) {
+      phoneDigits = areaDigits.slice(3, 10);
+      areaDigits = areaDigits.slice(0, 3);
+    }
+
+    return {
+      homeArea: areaDigits.slice(0, 3),
+      homePhone: phoneDigits.slice(0, 7),
+    };
+  };
+
+  const normalizeCardExpClient = (input?: string): string => {
+    if (!input) return '';
+    const trimmed = String(input).trim();
+    if (!trimmed) return '';
+
+    if (/[\/\-\s]/.test(trimmed)) {
+      const parts = trimmed.split(/[\/\-\s]+/).filter(Boolean);
+      if (parts.length >= 2) {
+        const month = parts[0].padStart(2, '0');
+        let year = parts[1];
+        if (year.length === 4) year = year.slice(-2);
+        return `${month}${year}`;
+      }
+    }
+
+    const digits = trimmed.replace(/\D/g, '');
+    if (digits.length === 3) return `0${digits}`;
+    if (digits.length === 6) return `${digits.slice(0, 2)}${digits.slice(-2)}`;
+
+    return digits;
+  };
+
   const validateSingleField = (name: string, value: any, currentFormData: Record<string, any>): string | null => {
     const valStr = value !== undefined && value !== null ? String(value).trim() : '';
 
@@ -306,15 +349,16 @@ export const OrderSubmitPage: React.FC = () => {
     }
 
     if (name === 'HOMEAREA') {
-      if (!/^\d{3}$/.test(valStr)) {
+      const areaDigits = valStr.replace(/\D/g, '');
+      if (areaDigits.length !== 3) {
         return 'Area code must be exactly 3 numeric digits.';
       }
     }
 
     if (name === 'HOMEPHONE') {
       const digitsOnly = valStr.replace(/\D/g, '');
-      if (digitsOnly.length !== 7) {
-        return 'Phone number must be exactly 7 numeric digits.';
+      if (digitsOnly.length !== 7 && digitsOnly.length !== 10 && !(digitsOnly.length === 11 && digitsOnly.startsWith('1'))) {
+        return 'Phone number must be 7 numeric digits (or 10 digits including area code).';
       }
     }
 
@@ -333,8 +377,9 @@ export const OrderSubmitPage: React.FC = () => {
       }
 
       if (name === 'CREDEXP' && ['VS', 'MC', 'DS', 'AX'].includes(paymethod)) {
-        if (!/^(0[1-9]|1[0-2])\d{2}$/.test(valStr)) {
-          return 'Expiration date must be 4 digits (MMYY) with a valid month (01-12).';
+        const normExp = normalizeCardExpClient(valStr);
+        if (!/^(0[1-9]|1[0-2])\d{2}$/.test(normExp)) {
+          return 'Expiration date must be 4 digits (MMYY) with a valid month (01-12) or MM/YY format.';
         }
       }
 
@@ -376,6 +421,21 @@ export const OrderSubmitPage: React.FC = () => {
         updated.BILLINGNAME = `${fn} ${ln}`.trim();
       }
 
+      // Auto-split phone numbers if a 10-digit phone number is entered or autofilled
+      if (name === 'HOMEPHONE' || name === 'HOMEAREA') {
+        const phone = normalizePhoneClient(updated.HOMEAREA, updated.HOMEPHONE);
+        if (phone.homeArea) updated.HOMEAREA = phone.homeArea;
+        if (phone.homePhone) updated.HOMEPHONE = phone.homePhone;
+      }
+
+      // Auto-normalize CREDEXP if slash/dash format or >= 5 chars
+      if (name === 'CREDEXP' && (value.includes('/') || value.includes('-') || value.includes(' ') || value.length >= 5)) {
+        const normExp = normalizeCardExpClient(value);
+        if (normExp.length === 4) {
+          updated.CREDEXP = normExp;
+        }
+      }
+
       return updated;
     });
 
@@ -392,7 +452,23 @@ export const OrderSubmitPage: React.FC = () => {
     const isFixedField = selectedType?.fixedFields && name in selectedType.fixedFields;
     if (name === 'TRACKINGID' || isFixedField || ['PRODID', 'PROMOID'].includes(name)) return;
 
-    // Apply normalization on blur for State and Country
+    // Apply normalization on blur for Phone, Card Expiration, State and Country
+    if (name === 'HOMEPHONE' || name === 'HOMEAREA') {
+      setFormData((prev) => {
+        const phone = normalizePhoneClient(prev.HOMEAREA, prev.HOMEPHONE);
+        return {
+          ...prev,
+          HOMEAREA: phone.homeArea || prev.HOMEAREA,
+          HOMEPHONE: phone.homePhone || prev.HOMEPHONE,
+        };
+      });
+    }
+
+    if (name === 'CREDEXP' && value) {
+      const normExp = normalizeCardExpClient(value);
+      setFormData((prev) => ({ ...prev, CREDEXP: normExp }));
+    }
+
     if (name === 'BILLSTATE' && value) {
       const normState = normalizeStateClient(value);
       setFormData((prev) => ({ ...prev, BILLSTATE: normState }));
