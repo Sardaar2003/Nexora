@@ -317,26 +317,28 @@ export const OrderSubmitPage: React.FC = () => {
 
   const handleInputChange = (name: string, value: any) => {
     const isFixedField = selectedType?.fixedFields && name in selectedType.fixedFields;
-    if ((name === 'TRACKINGID' || isFixedField || ['PRODID', 'PROMOID'].includes(name)) && selectedType?.typeId === 'TYPE_IMPORT_SALE') {
+    if (name === 'TRACKINGID' || isFixedField) {
       return;
     }
 
-    const updated = { ...formData, [name]: value };
-    setFormData(updated);
+    setFormData((prev) => ({
+      ...prev,
+      [name]: value,
+    }));
 
-    const singleError = validateSingleField(name, value, updated);
-    setErrors((prev) => {
-      const copy = { ...prev };
-      if (singleError) {
-        copy[name] = singleError;
-      } else {
+    if (errors[name]) {
+      setErrors((prev) => {
+        const copy = { ...prev };
         delete copy[name];
-      }
-      return copy;
-    });
+        return copy;
+      });
+    }
   };
 
   const handleInputBlur = (name: string, value: any) => {
+    const isFixedField = selectedType?.fixedFields && name in selectedType.fixedFields;
+    if (name === 'TRACKINGID' || isFixedField || ['PRODID', 'PROMOID'].includes(name)) return;
+
     const singleError = validateSingleField(name, value, formData);
     setErrors((prev) => {
       const copy = { ...prev };
