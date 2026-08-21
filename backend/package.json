@@ -28,6 +28,7 @@
     "helmet": "^7.1.0",
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.5.1",
+    "neverbounce": "^5.0.5",
     "typescript": "^5.5.3",
     "winston": "^3.13.1",
     "zod": "^3.23.8"

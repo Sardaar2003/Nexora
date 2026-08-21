@@ -12,6 +12,7 @@ import orderRoutes from './routes/orderRoutes.js';
 import orderTypeRoutes from './routes/orderTypeRoutes.js';
 import analyticsRoutes from './routes/analyticsRoutes.js';
 import apiLogRoutes from './routes/apiLogRoutes.js';
+import neverbounceRoutes from './routes/neverbounceRoutes.js';
 
 const app = express();
 
@@ -73,6 +74,7 @@ app.use('/api/orders', orderRoutes);
 app.use('/api/order-types', orderTypeRoutes);
 app.use('/api/analytics', analyticsRoutes);
 app.use('/api/apilogs', apiLogRoutes);
+app.use('/api/neverbounce', neverbounceRoutes);
 
 // Error Handler
 app.use(errorHandler);

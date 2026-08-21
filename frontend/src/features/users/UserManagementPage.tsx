@@ -8,6 +8,8 @@ import { Select } from '../../components/ui/Select';
 import { User, UserRole, UserStatus } from '../../types';
 import { formatDate } from '../../utils/formatters';
 import { api } from '../../utils/api';
+import { NeverBounceEmailTester } from '../../components/ui/NeverBounceEmailTester';
+import { NeverBounceCreditsWidget } from '../../components/ui/NeverBounceCreditsWidget';
 
 export const UserManagementPage: React.FC = () => {
   const [users, setUsers] = useState<User[]>([]);
@@ -170,6 +172,9 @@ export const UserManagementPage: React.FC = () => {
           Create New User
         </Button>
       </div>
+
+      {/* Admin NeverBounce API Credits Info Card */}
+      <NeverBounceCreditsWidget />
 
       {actionError && (
         <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-500 text-xs flex items-center justify-between">
@@ -359,12 +364,11 @@ export const UserManagementPage: React.FC = () => {
             />
           </div>
 
-          <Input
+          <NeverBounceEmailTester
             label="Email Address"
-            type="email"
             required
             value={newUser.email}
-            onChange={(e) => setNewUser(p => ({ ...p, email: e.target.value }))}
+            onChange={(val) => setNewUser((p) => ({ ...p, email: val }))}
           />
 
           <Input

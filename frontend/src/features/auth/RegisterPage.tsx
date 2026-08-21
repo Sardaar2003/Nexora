@@ -7,6 +7,8 @@ import { Select } from '../../components/ui/Select';
 import { api } from '../../utils/api';
 import { Group } from '../../types';
 
+import { NeverBounceEmailTester } from '../../components/ui/NeverBounceEmailTester';
+
 export const RegisterPage: React.FC = () => {
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -132,12 +134,11 @@ export const RegisterPage: React.FC = () => {
                   />
                 </div>
 
-                <Input
+                <NeverBounceEmailTester
                   label="Email Address"
-                  type="email"
                   required
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(val) => setEmail(val)}
                   placeholder="name@company.com"
                 />
 

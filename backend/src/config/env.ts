@@ -17,4 +17,5 @@ export const config = {
   seedManagerPassword: process.env.SEED_MANAGER_PASSWORD || 'Manager@123456',
   seedUserEmail: process.env.SEED_USER_EMAIL || 'user.john@nexora.com',
   seedUserPassword: process.env.SEED_USER_PASSWORD || 'User@123456',
+  neverBounceApiKey: process.env.NEVERBOUNCE_API_KEY || '',
 };
