@@ -12,6 +12,7 @@ router.get('/export/csv', OrderController.exportOrdersCsv);
 router.post('/', hasPermission('orders:create'), OrderController.submitOrder);
 router.get('/', OrderController.listOrders);
 router.get('/:id', OrderController.getOrderDetails);
+router.delete('/purge-all', hasPermission('orders:delete'), OrderController.purgeAllOrders);
 router.delete('/:id', hasPermission('orders:delete'), OrderController.deleteOrder);
 router.post('/:id/retry', hasPermission('orders:retry'), OrderController.retryOrder);
 router.get('/:id/unmask', hasPermission('sensitive:view_original'), OrderController.viewUnmaskedPayload);

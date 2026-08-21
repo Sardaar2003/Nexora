@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Search, RefreshCw, Eye, Download } from 'lucide-react';
+import { Search, RefreshCw, Eye, Download, Trash2, AlertTriangle } from 'lucide-react';
 import { Card } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
+import { Modal } from '../../components/ui/Modal';
 import { NoticeModal } from '../../components/ui/NoticeModal';
 import { OrderDetailModal } from './OrderDetailModal';
 import { Order } from '../../types';
@@ -24,6 +25,7 @@ export const OrderHistoryPage: React.FC = () => {
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
+  const [showPurgeModal, setShowPurgeModal] = useState(false);
 
   // Custom Feature Alert Modal State
   const [notice, setNotice] = useState<{ isOpen: boolean; title?: string; message: string }>({
@@ -97,6 +99,28 @@ export const OrderHistoryPage: React.FC = () => {
     }
   };
 
+  const handlePurgeAllOrders = async () => {
+    setShowPurgeModal(false);
+    showLoading('Purging all order execution records from database...');
+    try {
+      const res: any = await api.delete('/orders/purge-all');
+      setNotice({
+        isOpen: true,
+        title: 'Database Purge Completed',
+        message: res.data?.message || 'Successfully purged all order records from database.',
+      });
+      fetchOrders(1, true);
+    } catch (err: any) {
+      setNotice({
+        isOpen: true,
+        title: 'Purge Failed',
+        message: err.message || 'Failed to purge order records.',
+      });
+    } finally {
+      hideLoading();
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -107,6 +131,16 @@ export const OrderHistoryPage: React.FC = () => {
           </p>
         </div>
         <div className="flex items-center space-x-2">
+          {user?.role === 'ADMIN' && (
+            <Button
+              variant="outline"
+              icon={Trash2}
+              onClick={() => setShowPurgeModal(true)}
+              className="border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10"
+            >
+              Purge All Orders
+            </Button>
+          )}
           {(user?.role === 'ADMIN' || user?.role === 'MANAGER') && (
             <Button variant="outline" icon={Download} loading={exporting} onClick={handleExportCsv}>
               Export CSV Report
@@ -158,6 +192,7 @@ export const OrderHistoryPage: React.FC = () => {
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 text-slate-500 font-bold uppercase tracking-wider">
                 <th className="p-3.5">Order ID</th>
+                <th className="p-3.5">Gateway Order ID (data.id)</th>
                 <th className="p-3.5">Order Type</th>
                 <th className="p-3.5">Customer Ref</th>
                 <th className="p-3.5">Submitted By</th>
@@ -169,7 +204,7 @@ export const OrderHistoryPage: React.FC = () => {
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
               {orders.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="p-8 text-center text-slate-400 font-medium">
+                  <td colSpan={8} className="p-8 text-center text-slate-400 font-medium">
                     {loading ? 'Fetching order execution history...' : 'No orders match your filter criteria.'}
                   </td>
                 </tr>
@@ -177,6 +212,9 @@ export const OrderHistoryPage: React.FC = () => {
                 orders.map((ord) => (
                   <tr key={ord._id} className="hover:bg-slate-50 dark:hover:bg-slate-900/40 transition-colors">
                     <td className="p-3.5 font-mono font-bold text-slate-900 dark:text-white">{ord.orderId}</td>
+                    <td className="p-3.5 font-mono font-bold text-brand-600 dark:text-brand-400">
+                      {ord.executionDetails?.externalReference ? `#${ord.executionDetails.externalReference}` : 'N/A'}
+                    </td>
                     <td className="p-3.5">
                       <span className="px-2 py-0.5 rounded bg-brand-500/10 text-brand-400 font-mono text-[10px] font-semibold">
                         {ord.orderType}
@@ -237,6 +275,44 @@ export const OrderHistoryPage: React.FC = () => {
           orderId={selectedOrderId}
           onClose={() => setSelectedOrderId(null)}
         />
+      )}
+
+      {/* Purge All Orders Confirmation Modal */}
+      {showPurgeModal && (
+        <Modal
+          isOpen={showPurgeModal}
+          onClose={() => setShowPurgeModal(false)}
+          title="Confirm Order Database Purge"
+        >
+          <div className="space-y-4 pt-2">
+            <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 flex items-start space-x-3">
+              <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5" />
+              <div className="text-xs">
+                <p className="font-bold">Permanent Database Action</p>
+                <p className="mt-1">
+                  Are you sure you want to permanently delete <strong>ALL order execution records</strong> from the MongoDB database?
+                </p>
+                <p className="mt-1 font-semibold text-rose-500">
+                  This action cannot be undone and will reset order history analytics.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end space-x-3 pt-4 border-t border-slate-200 dark:border-slate-800">
+              <Button variant="ghost" onClick={() => setShowPurgeModal(false)}>
+                Cancel
+              </Button>
+              <Button
+                variant="outline"
+                icon={Trash2}
+                onClick={handlePurgeAllOrders}
+                className="bg-rose-600 hover:bg-rose-700 text-white border-none"
+              >
+                Permanently Purge All Orders
+              </Button>
+            </div>
+          </div>
+        </Modal>
       )}
 
       {/* Feature Notice Alert Modal */}

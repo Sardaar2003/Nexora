@@ -55,4 +55,33 @@ export class ApiLogController {
       next(error);
     }
   }
+
+  static async purgeAllLogs(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (req.user?.role !== 'ADMIN') {
+        return res.status(403).json({
+          success: false,
+          error: { code: 'FORBIDDEN', message: 'Access denied: Only Administrators are authorized to purge API security logs.' }
+        });
+      }
+
+      const count = await ApiLog.countDocuments({});
+
+      console.warn('\n==================================================');
+      console.warn('💥 [ALL API LOGS PURGED FROM DATABASE]');
+      console.warn('Total Deleted Logs:', count);
+      console.warn('Purged By Admin:', `${req.user.firstName} ${req.user.lastName} (${req.user.email})`);
+      console.warn('Action: All API security logs permanently deleted from MongoDB.');
+      console.warn('==================================================\n');
+
+      await ApiLog.deleteMany({});
+
+      return res.status(200).json({
+        success: true,
+        data: { deletedCount: count, message: `Successfully purged ${count} API security log records from database.` },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
 }

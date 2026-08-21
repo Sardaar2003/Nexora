@@ -9,6 +9,7 @@ router.use(authenticateToken);
 router.use(hasPermission('api_logs:view'));
 
 router.get('/', ApiLogController.listLogs);
+router.delete('/purge-all', ApiLogController.purgeAllLogs);
 router.get('/:id', ApiLogController.getLogDetails);
 
 export default router;

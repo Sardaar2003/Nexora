@@ -332,7 +332,8 @@ export class Type_ImportSalePlugin implements IOrderPlugin {
     const rawResult = (attr?.result || attr?.status || rawResponse?.result || rawResponse?.status || '').toString().toUpperCase();
     const resultCode = attr?.resultcode ?? rawResponse?.resultcode;
     const message = attr?.message || rawResponse?.message || '';
-    const orderId = attr?.orderid || attr?.reference || rawResponse?.orderid || rawResponse?.reference || '';
+    const gatewayDataId = rawResponse?.data?.id;
+    const orderId = (gatewayDataId !== undefined && gatewayDataId !== null) ? gatewayDataId : (attr?.orderid || attr?.reference || rawResponse?.orderid || rawResponse?.reference || '');
 
     // Check for success condition
     if (

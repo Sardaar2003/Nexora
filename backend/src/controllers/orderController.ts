@@ -80,6 +80,21 @@ export class OrderController {
     }
   }
 
+  static async purgeAllOrders(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const result = await OrderService.purgeAllOrders(req.user!);
+
+      await logAuditEvent(req, 'ALL_ORDERS_PURGED', 'Order', 'ALL', 'SUCCESS', { deletedCount: result.deletedCount });
+
+      return res.status(200).json({
+        success: true,
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   static async listOrders(req: AuthRequest, res: Response, next: NextFunction) {
     try {
       const { status, orderType, search, groupId, userId, startDate, endDate, page, limit } = req.query;

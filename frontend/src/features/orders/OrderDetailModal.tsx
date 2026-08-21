@@ -113,10 +113,16 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ orderId, onC
         ) : (
           <div className="space-y-6">
             {/* Header Summary */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs">
               <div>
                 <span className="text-slate-500 block">Status:</span>
                 <div className="mt-1"><Badge status={order.status} /></div>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Gateway Order ID (data.id):</span>
+                <span className="font-mono font-bold text-brand-600 dark:text-brand-400 mt-1 block">
+                  {order.executionDetails?.externalReference ? `#${order.executionDetails.externalReference}` : 'N/A'}
+                </span>
               </div>
               <div>
                 <span className="text-slate-500 block">Order Type:</span>

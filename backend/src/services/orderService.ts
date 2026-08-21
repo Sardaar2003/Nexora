@@ -208,7 +208,7 @@ export class OrderService {
     order.status = executionResult.status;
     order.executionDetails.endTime = endTime;
     order.executionDetails.durationMs = durationMs;
-    order.executionDetails.externalReference = executionResult.externalReference || String(gatewayAttrs.orderid || gatewayAttrs.reference || '');
+    order.executionDetails.externalReference = executionResult.externalReference || String(rawRes.data?.id || gatewayAttrs.orderid || gatewayAttrs.reference || '');
     order.executionDetails.lastError = executionResult.errorDetails;
     order.executionDetails.requestId = metaRequestId;
     order.executionDetails.gatewayAttributes = maskSensitiveObject(gatewayAttrs);
@@ -257,6 +257,25 @@ export class OrderService {
     await Order.findOneAndDelete({ orderId });
 
     return { orderId, message: `Order ${orderId} permanently deleted from database.` };
+  }
+
+  static async purgeAllOrders(adminUser: IUser) {
+    if (adminUser.role !== 'ADMIN') {
+      throw new AppError('Access denied: Only Administrators are authorized to purge all order records.', 403, 'FORBIDDEN');
+    }
+
+    const count = await Order.countDocuments({});
+
+    console.warn('\n==================================================');
+    console.warn('💥 [ALL ORDERS PURGED FROM DATABASE]');
+    console.warn('Total Deleted Orders:', count);
+    console.warn('Purged By Admin:', `${adminUser.firstName} ${adminUser.lastName} (${adminUser.email})`);
+    console.warn('Action: All order records permanently deleted from MongoDB.');
+    console.warn('==================================================\n');
+
+    await Order.deleteMany({});
+
+    return { deletedCount: count, message: `Successfully purged ${count} order records from database.` };
   }
 
   static async exportOrdersCsv(user: IUser, query: {
