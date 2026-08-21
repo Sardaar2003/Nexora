@@ -8,14 +8,37 @@ import { LoginPage } from './features/auth/LoginPage';
 import { RegisterPage } from './features/auth/RegisterPage';
 import { DashboardPage } from './features/dashboard/DashboardPage';
 
-// Code-split heavy secondary pages for fast initial bundle loading
-const OrderSubmitPage = lazy(() => import('./features/orders/OrderSubmitPage').then(m => ({ default: m.OrderSubmitPage })));
-const OrderHistoryPage = lazy(() => import('./features/orders/OrderHistoryPage').then(m => ({ default: m.OrderHistoryPage })));
-const AnalyticsPage = lazy(() => import('./features/analytics/AnalyticsPage').then(m => ({ default: m.AnalyticsPage })));
-const UserManagementPage = lazy(() => import('./features/users/UserManagementPage').then(m => ({ default: m.UserManagementPage })));
-const GroupManagementPage = lazy(() => import('./features/groups/GroupManagementPage').then(m => ({ default: m.GroupManagementPage })));
-const ApiLogsPage = lazy(() => import('./features/logs/ApiLogsPage').then(m => ({ default: m.ApiLogsPage })));
-const ProfilePage = lazy(() => import('./features/profile/ProfilePage').then(m => ({ default: m.ProfilePage })));
+/**
+ * Resilient lazy loader helper that automatically handles post-deployment stale chunk cache mismatches
+ */
+function lazyWithRetry<T extends React.ComponentType<any>>(
+  componentImport: () => Promise<{ default: T }>
+) {
+  return lazy(async () => {
+    const hasRefreshed = window.sessionStorage.getItem('nexora_chunk_refresh');
+    try {
+      const component = await componentImport();
+      window.sessionStorage.removeItem('nexora_chunk_refresh');
+      return component;
+    } catch (error) {
+      // If a new deployment replaced chunk hashes on Render, auto-reload once to fetch fresh assets
+      if (!hasRefreshed) {
+        window.sessionStorage.setItem('nexora_chunk_refresh', 'true');
+        window.location.reload();
+      }
+      throw error;
+    }
+  });
+}
+
+// Code-split secondary pages with resilient auto-retry lazy loading
+const OrderSubmitPage = lazyWithRetry(() => import('./features/orders/OrderSubmitPage').then(m => ({ default: m.OrderSubmitPage })));
+const OrderHistoryPage = lazyWithRetry(() => import('./features/orders/OrderHistoryPage').then(m => ({ default: m.OrderHistoryPage })));
+const AnalyticsPage = lazyWithRetry(() => import('./features/analytics/AnalyticsPage').then(m => ({ default: m.AnalyticsPage })));
+const UserManagementPage = lazyWithRetry(() => import('./features/users/UserManagementPage').then(m => ({ default: m.UserManagementPage })));
+const GroupManagementPage = lazyWithRetry(() => import('./features/groups/GroupManagementPage').then(m => ({ default: m.GroupManagementPage })));
+const ApiLogsPage = lazyWithRetry(() => import('./features/logs/ApiLogsPage').then(m => ({ default: m.ApiLogsPage })));
+const ProfilePage = lazyWithRetry(() => import('./features/profile/ProfilePage').then(m => ({ default: m.ProfilePage })));
 
 const LoadingFallback: React.FC = () => (
   <div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-400 text-xs font-mono">
