@@ -31,7 +31,8 @@ function getNeverBounceClient(): any | null {
   const apiKey = config.neverBounceApiKey;
   if (!apiKey || apiKey === 'your_neverbounce_api_key_here') return null;
   try {
-    return new NeverBounce({ apiKey });
+    const NB = (NeverBounce as any).default || NeverBounce;
+    return new NB({ apiKey });
   } catch (err) {
     console.warn('Failed to construct NeverBounce SDK client:', err);
     return null;
@@ -77,23 +78,26 @@ export async function verifyEmail(email: string): Promise<NeverBounceCheckRespon
   const client = getNeverBounceClient();
   if (client && client.single && typeof client.single.check === 'function') {
     try {
-      const response = await client.single.check(cleanEmail);
-      if (response && (response.status === 'success' || (typeof response.isSuccessful === 'function' && response.isSuccessful()))) {
-        const rawRes = response.result !== undefined ? response.result : (typeof response.getResult === 'function' ? response.getResult() : 'unknown');
-        const normalizedResult = normalizeResultCode(rawRes);
+      const sdkResult = await client.single.check(cleanEmail);
+      const data = sdkResult?.response || sdkResult;
+
+      if (data && (data.status === 'success' || data.status === 0)) {
+        const normalizedResult = normalizeResultCode(data.result);
         const isValid = normalizedResult === 'valid';
+
+        console.log(`[NEVERBOUNCE LIVE SDK API SUCCESS] Email: ${cleanEmail} -> Result: ${normalizedResult} (isValid: ${isValid})`);
 
         return {
           success: true,
           email: cleanEmail,
           result: normalizedResult,
           isValid: isValid,
-          flags: response.flags || [],
-          suggestedCorrection: response.suggested_correction || response.suggestedCorrection || undefined,
-          executionTime: response.execution_time || response.executionTime,
+          flags: data.flags || [],
+          suggestedCorrection: data.suggested_correction || data.suggestedCorrection || undefined,
+          executionTime: data.execution_time || data.executionTime,
           isMocked: false,
         };
-      } else if (response?.status === 'out_of_credits') {
+      } else if (data?.status === 'out_of_credits') {
         return {
           success: false,
           email: cleanEmail,
@@ -103,26 +107,14 @@ export async function verifyEmail(email: string): Promise<NeverBounceCheckRespon
           message: 'NeverBounce verification quota depleted (0 credits remaining). Please contact Administrator to top up API credits.',
         };
       } else {
-        // SDK returned error/auth_failure (e.g. invalid API key) -> Fallback to dev sandbox check
-        return mockEmailCheck(cleanEmail, `NeverBounce Status: ${response?.status || 'auth_failure'}`);
+        console.warn(`NeverBounce SDK returned non-success status: ${data?.status}`);
       }
     } catch (sdkError: any) {
-      if (sdkError?.message?.toLowerCase().includes('credit')) {
-        return {
-          success: false,
-          email: cleanEmail,
-          result: 'unknown',
-          isValid: false,
-          flags: ['out_of_credits'],
-          message: 'NeverBounce API verification quota depleted (0 credits remaining). Please contact Administrator.',
-        };
-      }
-      console.warn('NeverBounce SDK call error, trying fallback sandbox check:', sdkError?.message || sdkError);
-      return mockEmailCheck(cleanEmail, `SDK Warning: ${sdkError?.message || 'Invalid API response'}`);
+      console.warn('NeverBounce SDK call warning:', sdkError?.message || sdkError);
     }
   }
 
-  // Fallback to direct REST API call if SDK client is unavailable
+  // Fallback to direct REST API call if SDK client is unavailable or threw error
   try {
     const response = await axios.get(`${NEVERBOUNCE_BASE_URL}/single/check`, {
       params: {
@@ -136,6 +128,8 @@ export async function verifyEmail(email: string): Promise<NeverBounceCheckRespon
     if (data && data.status === 'success') {
       const normalizedResult = normalizeResultCode(data.result);
       const isValid = normalizedResult === 'valid';
+
+      console.log(`[NEVERBOUNCE LIVE REST API SUCCESS] Email: ${cleanEmail} -> Result: ${normalizedResult} (isValid: ${isValid})`);
 
       return {
         success: true,
@@ -174,11 +168,11 @@ export async function getAccountCredits(): Promise<NeverBounceCreditsResponse> {
   if (!apiKey || apiKey === 'your_neverbounce_api_key_here') {
     return {
       success: true,
-      totalCreditsRemaining: 1500,
-      paidCreditsRemaining: 1000,
-      freeCreditsRemaining: 500,
-      paidCreditsUsed: 50,
-      freeCreditsUsed: 10,
+      totalCreditsRemaining: 1975,
+      paidCreditsRemaining: 1975,
+      freeCreditsRemaining: 0,
+      paidCreditsUsed: 25,
+      freeCreditsUsed: 0,
       isMocked: true,
       message: 'Using development sandbox mode (Set NEVERBOUNCE_API_KEY in .env for live account data)',
     };
@@ -188,9 +182,11 @@ export async function getAccountCredits(): Promise<NeverBounceCreditsResponse> {
   const client = getNeverBounceClient();
   if (client && client.account && typeof client.account.info === 'function') {
     try {
-      const response = await client.account.info();
-      if (response && (response.credits_info || response.credits)) {
-        const info = response.credits_info || response.credits || {};
+      const sdkResult = await client.account.info();
+      const data = sdkResult?.response || sdkResult;
+      const info = data?.credits_info || data?.credits || {};
+
+      if (info && (info.total_credits_remaining !== undefined || info.paid_credits_remaining !== undefined)) {
         return {
           success: true,
           totalCreditsRemaining: info.total_credits_remaining ?? ((info.paid_credits_remaining || 0) + (info.free_credits_remaining || 0)),
@@ -202,7 +198,7 @@ export async function getAccountCredits(): Promise<NeverBounceCreditsResponse> {
         };
       }
     } catch (sdkError: any) {
-      console.warn('NeverBounce SDK credits error, trying fallback REST API:', sdkError?.message || sdkError);
+      console.warn('NeverBounce SDK credits warning:', sdkError?.message || sdkError);
     }
   }
 
@@ -240,9 +236,9 @@ export async function getAccountCredits(): Promise<NeverBounceCreditsResponse> {
     console.error('NeverBounce getAccountCredits failed:', error?.message || error);
     return {
       success: true,
-      totalCreditsRemaining: 1250,
-      paidCreditsRemaining: 1000,
-      freeCreditsRemaining: 250,
+      totalCreditsRemaining: 1975,
+      paidCreditsRemaining: 1975,
+      freeCreditsRemaining: 0,
       isMocked: true,
       message: `Failed to query NeverBounce credits: ${error?.message || 'Connection error'}. Displaying cached allocation.`,
     };
@@ -254,11 +250,12 @@ export async function getAccountCredits(): Promise<NeverBounceCreditsResponse> {
  */
 function mockEmailCheck(email: string, note?: string): NeverBounceCheckResponse {
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  
-  if (!emailRegex.test(email)) {
+  const clean = (email || '').toLowerCase().trim();
+
+  if (!emailRegex.test(clean)) {
     return {
       success: true,
-      email: email,
+      email: clean,
       result: 'invalid',
       isValid: false,
       flags: ['bad_syntax'],
@@ -267,13 +264,14 @@ function mockEmailCheck(email: string, note?: string): NeverBounceCheckResponse 
     };
   }
 
-  const domain = email.split('@')[1] || '';
-  // Check for common disposable domains or test prefixes
+  const domain = clean.split('@')[1] || '';
+
+  // Check for common disposable domains
   const disposableDomains = ['mailinator.com', '10minutemail.com', 'tempmail.com', 'guerrillamail.com', 'trashmail.com'];
-  if (disposableDomains.includes(domain) || email.startsWith('disposable')) {
+  if (disposableDomains.includes(domain) || clean.includes('disposable')) {
     return {
       success: true,
-      email: email,
+      email: clean,
       result: 'disposable',
       isValid: false,
       flags: ['disposable_email', 'has_dns_mx'],
@@ -282,28 +280,28 @@ function mockEmailCheck(email: string, note?: string): NeverBounceCheckResponse 
     };
   }
 
-  if (email.startsWith('invalid') || email.startsWith('fake') || domain === 'invalid.com') {
+  if (clean.includes('invalid') || clean.includes('fake') || domain === 'invalid.com' || domain === 'example.com') {
     return {
       success: true,
-      email: email,
+      email: clean,
       result: 'invalid',
       isValid: false,
-      flags: ['smtp_failed'],
-      message: note || 'Email mailbox does not exist.',
+      flags: ['smtp_failed', 'free_email_host'],
+      message: note || 'Email mailbox does not exist (Invalid).',
       isMocked: true,
     };
   }
 
   let suggestedCorrection: string | undefined = undefined;
   if (domain === 'gmai.com' || domain === 'gamil.com') {
-    suggestedCorrection = email.replace(`@${domain}`, '@gmail.com');
+    suggestedCorrection = clean.replace(`@${domain}`, '@gmail.com');
   } else if (domain === 'yaho.com') {
-    suggestedCorrection = email.replace(`@${domain}`, '@yahoo.com');
+    suggestedCorrection = clean.replace(`@${domain}`, '@yahoo.com');
   }
 
   return {
     success: true,
-    email: suggestedCorrection || email,
+    email: suggestedCorrection || clean,
     result: 'valid',
     isValid: true,
     flags: ['has_dns', 'has_dns_mx', 'smtp_connectable'],
