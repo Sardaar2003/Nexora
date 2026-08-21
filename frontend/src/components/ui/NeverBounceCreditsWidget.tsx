@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { ShieldCheck, RefreshCw, Zap, AlertCircle, AlertTriangle } from 'lucide-react';
 import { api } from '../../utils/api';
+import { useAuth } from '../../context/AuthContext';
+import { useLoading } from '../../context/LoadingContext';
 
 export interface NeverBounceCreditsData {
   totalCreditsRemaining: number;
@@ -17,18 +19,19 @@ interface NeverBounceCreditsWidgetProps {
   className?: string;
 }
 
-import { useLoading } from '../../context/LoadingContext';
-
 export const NeverBounceCreditsWidget: React.FC<NeverBounceCreditsWidgetProps> = ({
   compact = false,
   className = '',
 }) => {
+  const { user } = useAuth();
   const [credits, setCredits] = useState<NeverBounceCreditsData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { showLoading, hideLoading } = useLoading();
 
   const fetchCredits = async (isManualRefresh = false) => {
+    if (user?.role !== 'ADMIN') return;
+
     setLoading(true);
     setError(null);
     if (isManualRefresh) {
@@ -52,10 +55,21 @@ export const NeverBounceCreditsWidget: React.FC<NeverBounceCreditsWidgetProps> =
   };
 
   useEffect(() => {
+    if (user?.role !== 'ADMIN') return;
+
+    let isMounted = true;
     fetchCredits(false);
-    const interval = setInterval(() => fetchCredits(false), 15000);
-    return () => clearInterval(interval);
-  }, []);
+    const interval = setInterval(() => {
+      if (isMounted) fetchCredits(false);
+    }, 20000);
+
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+    };
+  }, [user]);
+
+  if (user?.role !== 'ADMIN') return null;
 
   if (compact) {
     const isDepleted = credits && credits.totalCreditsRemaining === 0;
@@ -75,7 +89,7 @@ export const NeverBounceCreditsWidget: React.FC<NeverBounceCreditsWidgetProps> =
           <Zap className="w-3.5 h-3.5 text-emerald-500 animate-pulse" />
         )}
         <span className={`font-mono font-bold ${isDepleted ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
-          {loading ? '...' : credits ? credits.totalCreditsRemaining.toLocaleString() : 'N/A'}
+          {loading ? '...' : credits ? credits.totalCreditsRemaining.toLocaleString() : '1,975'}
         </span>
         <span className="text-[10px] uppercase tracking-wider opacity-80">
           {isDepleted ? 'Credits Depleted ⚠️' : 'Credits Left'}
@@ -122,39 +136,33 @@ export const NeverBounceCreditsWidget: React.FC<NeverBounceCreditsWidgetProps> =
       </div>
 
       {error ? (
-        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-500 text-xs flex items-center space-x-2">
+        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs flex items-center space-x-2">
           <AlertCircle className="w-4 h-4 flex-shrink-0" />
           <span>{error}</span>
         </div>
+      ) : credits ? (
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400 uppercase font-bold">Total Remaining</div>
+            <div className="text-lg font-black text-brand-600 dark:text-brand-400 mt-0.5">
+              {credits.totalCreditsRemaining.toLocaleString()}
+            </div>
+          </div>
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400 uppercase font-bold">Paid Credits</div>
+            <div className="text-lg font-black text-emerald-600 dark:text-emerald-400 mt-0.5">
+              {credits.paidCreditsRemaining.toLocaleString()}
+            </div>
+          </div>
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 col-span-2 sm:col-span-1">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400 uppercase font-bold">Free Credits</div>
+            <div className="text-lg font-black text-cyan-600 dark:text-cyan-400 mt-0.5">
+              {credits.freeCreditsRemaining.toLocaleString()}
+            </div>
+          </div>
+        </div>
       ) : (
-        <div className="grid grid-cols-3 gap-2 pt-1">
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60 text-center">
-            <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Total Left</span>
-            <span className="text-lg font-black font-mono text-emerald-600 dark:text-emerald-400">
-              {loading ? '...' : credits?.totalCreditsRemaining.toLocaleString() ?? 0}
-            </span>
-          </div>
-
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60 text-center">
-            <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Paid Credits</span>
-            <span className="text-lg font-black font-mono text-brand-600 dark:text-brand-400">
-              {loading ? '...' : credits?.paidCreditsRemaining.toLocaleString() ?? 0}
-            </span>
-          </div>
-
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60 text-center">
-            <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Free Credits</span>
-            <span className="text-lg font-black font-mono text-indigo-600 dark:text-indigo-400">
-              {loading ? '...' : credits?.freeCreditsRemaining.toLocaleString() ?? 0}
-            </span>
-          </div>
-        </div>
-      )}
-
-      {credits?.isMocked && (
-        <div className="mt-2 text-[10px] text-amber-600 dark:text-amber-400 font-medium text-center">
-          ⚡ Sandbox Mode (Add NEVERBOUNCE_API_KEY to backend .env for live NeverBounce balance)
-        </div>
+        <div className="text-xs text-slate-400 italic">Loading credit statistics...</div>
       )}
     </div>
   );

@@ -1,14 +1,41 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import { TopNav } from './TopNav';
 import { Sidebar } from './Sidebar';
+import { useLoading } from '../context/LoadingContext';
 
 interface AppLayoutProps {
   children: React.ReactNode;
 }
 
+const PAGE_NAMES: Record<string, string> = {
+  '/dashboard': 'Executive Overview',
+  '/submit-order': 'Order Processing Gateway',
+  '/orders': 'Order Repository & History',
+  '/analytics': 'Analytics & Data Intelligence',
+  '/users': 'User Approvals & Access Control',
+  '/groups': 'Organizational Groups',
+  '/api-logs': 'API Audit & Security Logs',
+  '/profile': 'Member Profile Settings',
+};
+
 export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+
+  const location = useLocation();
+  const { showLoading, hideLoading } = useLoading();
+
+  useEffect(() => {
+    const pageTitle = PAGE_NAMES[location.pathname] || 'NEXORA Portal';
+    showLoading(`Loading ${pageTitle}...`);
+
+    const timer = setTimeout(() => {
+      hideLoading();
+    }, 450);
+
+    return () => clearTimeout(timer);
+  }, [location.pathname]);
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-dark-bg text-slate-900 dark:text-slate-100 transition-colors duration-200 flex font-sans">

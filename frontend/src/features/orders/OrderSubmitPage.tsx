@@ -148,17 +148,22 @@ export const OrderSubmitPage: React.FC = () => {
 
   const navigate = useNavigate();
 
+  const [loadingOrderTypes, setLoadingOrderTypes] = useState(true);
+
   useEffect(() => {
     fetchOrderTypes();
   }, []);
 
   const fetchOrderTypes = async () => {
+    setLoadingOrderTypes(true);
     try {
       const res: any = await api.get('/order-types');
       const list = res.data || [];
       setOrderTypes(list);
     } catch (err) {
       console.error(err);
+    } finally {
+      setLoadingOrderTypes(false);
     }
   };
 
@@ -800,7 +805,29 @@ export const OrderSubmitPage: React.FC = () => {
       {/* STEP 1: Select Order Type */}
       {step === 'SELECT' && (
         <div className="grid grid-cols-1 gap-4">
-          {orderTypes.map((plugin) => {
+          {loadingOrderTypes ? (
+            <Card className="p-8 text-center space-y-3 border-brand-500/20 bg-white/50 dark:bg-slate-900/50 backdrop-blur-md">
+              <div className="w-12 h-12 rounded-2xl bg-brand-500/10 text-brand-500 flex items-center justify-center mx-auto">
+                <Loader2 className="w-6 h-6 animate-spin text-brand-500" />
+              </div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Connecting to NEXORA Gateway API...</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
+                Loading order processing workflows, products, and compliance schemas.
+              </p>
+            </Card>
+          ) : orderTypes.length === 0 ? (
+            <Card className="p-8 text-center space-y-3">
+              <AlertCircle className="w-8 h-8 text-amber-500 mx-auto" />
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">No Order Workflows Available</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Failed to load plugin configurations from backend server.
+              </p>
+              <Button size="sm" icon={RotateCcw} onClick={fetchOrderTypes}>
+                Retry Loading Workflows
+              </Button>
+            </Card>
+          ) : (
+            orderTypes.map((plugin) => {
             const IconComponent = ICON_MAP[plugin.icon] || FileText;
             const disabledCount = plugin.formSchema.filter((f: any) => f.disabled).length;
             const activeProducts = plugin.products?.filter((p) => p.enabled) || [];
@@ -861,9 +888,10 @@ export const OrderSubmitPage: React.FC = () => {
                 </div>
               </div>
             );
-          })}
-        </div>
-      )}
+          })
+        )}
+      </div>
+    )}
 
       {/* STEP 1.5: Email Verification Gateway for Import Sale */}
       {step === 'EMAIL_VERIFY' && selectedType && (

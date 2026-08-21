@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation, Link } from 'react-router-dom';
-import { Menu, LogOut, Sparkles, Zap } from 'lucide-react';
+import { Menu, LogOut, Zap } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { NeverBounceCreditsWidget } from '../components/ui/NeverBounceCreditsWidget';
@@ -20,21 +20,29 @@ export const TopNav: React.FC<TopNavProps> = ({
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
 
   useEffect(() => {
+    let isMounted = true;
+
     const fetchLatency = async () => {
+      // Only fetch analytics if user exists and is authorized
+      if (!user) return;
       try {
         const res: any = await api.get('/analytics/dashboard?days=30');
-        if (res.data?.kpis?.avgLatencyMs !== undefined) {
+        if (isMounted && res && res.data?.kpis?.avgLatencyMs !== undefined) {
           setLatencyMs(res.data.kpis.avgLatencyMs);
         }
       } catch (err) {
-        // Silently fallback if offline
+        // Silently swallow errors during background latency check
       }
     };
 
     fetchLatency();
-    const interval = setInterval(fetchLatency, 10000);
-    return () => clearInterval(interval);
-  }, []);
+    const interval = setInterval(fetchLatency, 20000);
+
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+    };
+  }, [user]);
 
   const getPageTitle = (path: string) => {
     switch (path) {
