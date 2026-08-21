@@ -45,8 +45,9 @@ export const UserManagementPage: React.FC = () => {
     fetchUsers();
   }, [search]);
 
-  const fetchUsers = async () => {
+  const fetchUsers = async (isManual = false) => {
     setLoading(true);
+    showLoading(isManual ? 'Refreshing user directory & pending approvals...' : 'Loading user directory & access control...');
     try {
       const res: any = await api.get(`/users?search=${encodeURIComponent(search)}&limit=100`);
       setUsers(res.data?.users || []);
@@ -54,6 +55,7 @@ export const UserManagementPage: React.FC = () => {
       console.error(err);
     } finally {
       setLoading(false);
+      hideLoading();
     }
   };
 

@@ -43,6 +43,7 @@ import { NoticeModal } from '../../components/ui/NoticeModal';
 import { OrderTypePluginInfo, ProductCatalogItem } from '../../types';
 import { api } from '../../utils/api';
 import { useAuth } from '../../context/AuthContext';
+import { useLoading } from '../../context/LoadingContext';
 import { NeverBounceEmailTester, NeverBounceResult } from '../../components/ui/NeverBounceEmailTester';
 
 const ICON_MAP: Record<string, any> = {
@@ -96,6 +97,7 @@ interface StreamLog {
 
 export const OrderSubmitPage: React.FC = () => {
   const { user } = useAuth();
+  const { showLoading, hideLoading } = useLoading();
   const [orderTypes, setOrderTypes] = useState<OrderTypePluginInfo[]>([]);
   const [selectedType, setSelectedType] = useState<OrderTypePluginInfo | null>(null);
   const [formData, setFormData] = useState<Record<string, any>>({});
@@ -156,6 +158,7 @@ export const OrderSubmitPage: React.FC = () => {
 
   const fetchOrderTypes = async () => {
     setLoadingOrderTypes(true);
+    showLoading('Loading order processing workflows & plugin schemas...');
     try {
       const res: any = await api.get('/order-types');
       const list = res.data || [];
@@ -164,6 +167,7 @@ export const OrderSubmitPage: React.FC = () => {
       console.error(err);
     } finally {
       setLoadingOrderTypes(false);
+      hideLoading();
     }
   };
 
@@ -805,17 +809,7 @@ export const OrderSubmitPage: React.FC = () => {
       {/* STEP 1: Select Order Type */}
       {step === 'SELECT' && (
         <div className="grid grid-cols-1 gap-4">
-          {loadingOrderTypes ? (
-            <Card className="p-8 text-center space-y-3 border-brand-500/20 bg-white/50 dark:bg-slate-900/50 backdrop-blur-md">
-              <div className="w-12 h-12 rounded-2xl bg-brand-500/10 text-brand-500 flex items-center justify-center mx-auto">
-                <Loader2 className="w-6 h-6 animate-spin text-brand-500" />
-              </div>
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Connecting to NEXORA Gateway API...</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
-                Loading order processing workflows, products, and compliance schemas.
-              </p>
-            </Card>
-          ) : orderTypes.length === 0 ? (
+          {orderTypes.length === 0 && !loadingOrderTypes ? (
             <Card className="p-8 text-center space-y-3">
               <AlertCircle className="w-8 h-8 text-amber-500 mx-auto" />
               <h3 className="text-sm font-bold text-slate-900 dark:text-white">No Order Workflows Available</h3>

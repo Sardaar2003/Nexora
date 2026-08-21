@@ -11,9 +11,11 @@ import { Order } from '../../types';
 import { formatDate } from '../../utils/formatters';
 import { api } from '../../utils/api';
 import { useAuth } from '../../context/AuthContext';
+import { useLoading } from '../../context/LoadingContext';
 
 export const OrderHistoryPage: React.FC = () => {
   const { user } = useAuth();
+  const { showLoading, hideLoading } = useLoading();
   const [orders, setOrders] = useState<Order[]>([]);
   const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 10, totalPages: 1 });
   const [search, setSearch] = useState('');
@@ -30,11 +32,12 @@ export const OrderHistoryPage: React.FC = () => {
   });
 
   useEffect(() => {
-    fetchOrders(pagination.page);
+    fetchOrders(pagination.page, false);
   }, [search, statusFilter, typeFilter]);
 
-  const fetchOrders = async (page = 1) => {
+  const fetchOrders = async (page = 1, isManual = false) => {
     setLoading(true);
+    showLoading(isManual ? 'Refreshing order execution history...' : 'Loading order repository & history...');
     try {
       const params = new URLSearchParams({
         page: String(page),
@@ -56,11 +59,13 @@ export const OrderHistoryPage: React.FC = () => {
       });
     } finally {
       setLoading(false);
+      hideLoading();
     }
   };
 
   const handleExportCsv = async () => {
     setExporting(true);
+    showLoading('Generating and exporting CSV report...');
     try {
       const params = new URLSearchParams();
       if (search) params.append('search', search);
@@ -88,6 +93,7 @@ export const OrderHistoryPage: React.FC = () => {
       });
     } finally {
       setExporting(false);
+      hideLoading();
     }
   };
 
@@ -106,7 +112,7 @@ export const OrderHistoryPage: React.FC = () => {
               Export CSV Report
             </Button>
           )}
-          <Button variant="outline" icon={RefreshCw} onClick={() => fetchOrders(pagination.page)}>
+          <Button variant="outline" icon={RefreshCw} onClick={() => fetchOrders(pagination.page, true)}>
             Refresh List
           </Button>
         </div>
@@ -140,17 +146,17 @@ export const OrderHistoryPage: React.FC = () => {
             onChange={(e) => setTypeFilter(e.target.value)}
           >
             <option value="">All Order Types</option>
-            <option value="TYPE_IMPORT_SALE">ImportSale Order</option>
+            <option value="TYPE_IMPORT_SALE">Import Sale Order (TYPE_IMPORT_SALE)</option>
           </Select>
         </div>
       </Card>
 
-      {/* Orders Table */}
-      <Card>
+      {/* Order Table */}
+      <Card className="p-0 overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 dark:bg-slate-900/60 text-slate-500 font-semibold border-b border-slate-200 dark:border-slate-800 uppercase tracking-wider">
-              <tr>
+          <table className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 text-slate-500 font-bold uppercase tracking-wider">
                 <th className="p-3.5">Order ID</th>
                 <th className="p-3.5">Order Type</th>
                 <th className="p-3.5">Customer Ref</th>
@@ -161,13 +167,11 @@ export const OrderHistoryPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-              {loading ? (
+              {orders.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="p-8 text-center text-slate-500 animate-pulse">Loading orders...</td>
-                </tr>
-              ) : orders.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="p-8 text-center text-slate-500">No orders match your filter criteria.</td>
+                  <td colSpan={7} className="p-8 text-center text-slate-400 font-medium">
+                    {loading ? 'Fetching order execution history...' : 'No orders match your filter criteria.'}
+                  </td>
                 </tr>
               ) : (
                 orders.map((ord) => (
@@ -202,7 +206,7 @@ export const OrderHistoryPage: React.FC = () => {
         </div>
 
         {/* Pagination Footer */}
-        <div className="flex items-center justify-between pt-4 border-t border-slate-200 dark:border-slate-800 text-xs">
+        <div className="flex items-center justify-between pt-4 pb-4 px-4 border-t border-slate-200 dark:border-slate-800 text-xs">
           <span className="text-slate-500">
             Page {pagination.page} of {pagination.totalPages} ({pagination.total} total orders)
           </span>
@@ -227,16 +231,15 @@ export const OrderHistoryPage: React.FC = () => {
         </div>
       </Card>
 
-      {/* Inspect Modal */}
+      {/* Order Inspection Detail Modal */}
       {selectedOrderId && (
         <OrderDetailModal
           orderId={selectedOrderId}
           onClose={() => setSelectedOrderId(null)}
-          onOrderUpdated={() => fetchOrders(pagination.page)}
         />
       )}
 
-      {/* Feature Issue / Error Custom Popup Modal */}
+      {/* Feature Notice Alert Modal */}
       <NoticeModal
         isOpen={notice.isOpen}
         onClose={() => setNotice({ isOpen: false, message: '' })}

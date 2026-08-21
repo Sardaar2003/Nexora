@@ -8,7 +8,10 @@ import { Select } from '../../components/ui/Select';
 import { Group, User } from '../../types';
 import { api } from '../../utils/api';
 
+import { useLoading } from '../../context/LoadingContext';
+
 export const GroupManagementPage: React.FC = () => {
+  const { showLoading, hideLoading } = useLoading();
   const [groups, setGroups] = useState<Group[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
@@ -46,11 +49,12 @@ export const GroupManagementPage: React.FC = () => {
   });
 
   useEffect(() => {
-    fetchData();
+    fetchData(false);
   }, []);
 
-  const fetchData = async () => {
+  const fetchData = async (isManual = false) => {
     setLoading(true);
+    showLoading(isManual ? 'Refreshing organizational groups & member rosters...' : 'Loading organizational groups...');
     try {
       const [groupRes, userRes]: any = await Promise.all([
         api.get('/groups'),
@@ -62,6 +66,7 @@ export const GroupManagementPage: React.FC = () => {
       console.error(err);
     } finally {
       setLoading(false);
+      hideLoading();
     }
   };
 

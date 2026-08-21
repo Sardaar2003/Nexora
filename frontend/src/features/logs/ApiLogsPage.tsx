@@ -9,7 +9,10 @@ import { formatDate } from '../../utils/formatters';
 import { api } from '../../utils/api';
 import { Search, Eye, AlertCircle, RefreshCw } from 'lucide-react';
 
+import { useLoading } from '../../context/LoadingContext';
+
 export const ApiLogsPage: React.FC = () => {
+  const { showLoading, hideLoading } = useLoading();
   const [logs, setLogs] = useState<ApiLogItem[]>([]);
   const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 10, totalPages: 1 });
   const [search, setSearch] = useState('');
@@ -18,11 +21,12 @@ export const ApiLogsPage: React.FC = () => {
   const [selectedLog, setSelectedLog] = useState<ApiLogItem | null>(null);
 
   useEffect(() => {
-    fetchLogs(1);
+    fetchLogs(1, false);
   }, [statusFilter]);
 
-  const fetchLogs = async (page = 1) => {
+  const fetchLogs = async (page = 1, isManual = false) => {
     setLoading(true);
+    showLoading(isManual ? 'Refreshing API audit & security logs...' : 'Loading API security logs...');
     try {
       const params = new URLSearchParams({
         page: String(page),
@@ -38,6 +42,7 @@ export const ApiLogsPage: React.FC = () => {
       console.error(err);
     } finally {
       setLoading(false);
+      hideLoading();
     }
   };
 
@@ -105,10 +110,8 @@ export const ApiLogsPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-              {loading ? (
-                <tr><td colSpan={8} className="p-6 text-center text-slate-500 animate-pulse">Loading API logs...</td></tr>
-              ) : logs.length === 0 ? (
-                <tr><td colSpan={8} className="p-6 text-center text-slate-500">No API logs match your filter criteria.</td></tr>
+              {logs.length === 0 ? (
+                <tr><td colSpan={8} className="p-8 text-center text-slate-400 font-medium">{loading ? 'Loading API security logs...' : 'No API logs match your filter criteria.'}</td></tr>
               ) : logs.map((log) => (
                 <tr key={log._id} className="hover:bg-slate-50 dark:hover:bg-slate-900/40">
                   <td className="p-3.5 font-mono font-bold text-slate-900 dark:text-white">{log.requestId}</td>
