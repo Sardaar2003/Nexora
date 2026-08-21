@@ -10,12 +10,15 @@ import { formatDate } from '../../utils/formatters';
 import { api } from '../../utils/api';
 import { NeverBounceEmailTester } from '../../components/ui/NeverBounceEmailTester';
 import { NeverBounceCreditsWidget } from '../../components/ui/NeverBounceCreditsWidget';
+import { useLoading } from '../../context/LoadingContext';
 
 export const UserManagementPage: React.FC = () => {
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
+
+  const { showLoading, hideLoading } = useLoading();
 
   // Modals state
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -57,6 +60,7 @@ export const UserManagementPage: React.FC = () => {
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     setActionError(null);
+    showLoading(`Creating new user account for ${newUser.firstName} ${newUser.lastName}...`);
     try {
       await api.post('/users', newUser);
       setShowCreateModal(false);
@@ -64,6 +68,8 @@ export const UserManagementPage: React.FC = () => {
       fetchUsers();
     } catch (err: any) {
       setActionError(err.message || 'Failed to create user');
+    } finally {
+      hideLoading();
     }
   };
 

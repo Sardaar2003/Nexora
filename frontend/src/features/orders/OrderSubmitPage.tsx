@@ -43,6 +43,7 @@ import { NoticeModal } from '../../components/ui/NoticeModal';
 import { OrderTypePluginInfo, ProductCatalogItem } from '../../types';
 import { api } from '../../utils/api';
 import { useAuth } from '../../context/AuthContext';
+import { NeverBounceEmailTester, NeverBounceResult } from '../../components/ui/NeverBounceEmailTester';
 
 const ICON_MAP: Record<string, any> = {
   Landmark,
@@ -101,7 +102,10 @@ export const OrderSubmitPage: React.FC = () => {
   const [selectedProductId, setSelectedProductId] = useState<string>('');
   const [customerReference, setCustomerReference] = useState(`REF-${Date.now().toString().slice(-6)}`);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [step, setStep] = useState<'SELECT' | 'FORM' | 'RESULT'>('SELECT');
+  const [step, setStep] = useState<'SELECT' | 'EMAIL_VERIFY' | 'FORM' | 'RESULT'>('SELECT');
+  const [verifyEmailVal, setVerifyEmailVal] = useState<string>('');
+  const [isEmailValidated, setIsEmailValidated] = useState<boolean>(false);
+  const [emailValidationMessage, setEmailValidationMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [resultOrder, setResultOrder] = useState<any>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -188,7 +192,14 @@ export const OrderSubmitPage: React.FC = () => {
   const handleSelectType = (plugin: OrderTypePluginInfo) => {
     setSelectedType(plugin);
     initFormForPlugin(plugin);
-    setStep('FORM');
+    if (plugin.typeId === 'TYPE_IMPORT_SALE') {
+      setVerifyEmailVal('');
+      setIsEmailValidated(false);
+      setEmailValidationMessage(null);
+      setStep('EMAIL_VERIFY');
+    } else {
+      setStep('FORM');
+    }
   };
 
   const handleClearForm = () => {
@@ -854,6 +865,82 @@ export const OrderSubmitPage: React.FC = () => {
         </div>
       )}
 
+      {/* STEP 1.5: Email Verification Gateway for Import Sale */}
+      {step === 'EMAIL_VERIFY' && selectedType && (
+        <Card className="max-w-xl mx-auto space-y-6">
+          <div className="flex items-center space-x-3.5 pb-4 border-b border-slate-200 dark:border-slate-800">
+            <div className="p-3 rounded-2xl bg-gradient-to-tr from-brand-600 via-indigo-500 to-cyan-500 text-white shadow-lg shadow-brand-500/20">
+              <ShieldCheck className="w-6 h-6" />
+            </div>
+            <div>
+              <h2 className="text-base font-black text-slate-900 dark:text-white">
+                Step 1: NeverBounce Email Verification Gateway
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Verify customer email address. Only valid emails auto-populate into the order form.
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            <NeverBounceEmailTester
+              label="Customer Email Address"
+              required
+              value={verifyEmailVal}
+              onChange={(val) => {
+                setVerifyEmailVal(val);
+                if (emailValidationMessage) setEmailValidationMessage(null);
+              }}
+              onValidated={(res) => {
+                if (res.isValid) {
+                  setIsEmailValidated(true);
+                  setEmailValidationMessage(null);
+                  setFormData((prev) => ({ ...prev, EMAIL: res.email }));
+                  // Automatically advance directly into the order form
+                  setTimeout(() => {
+                    setStep('FORM');
+                  }, 400);
+                } else {
+                  setIsEmailValidated(false);
+                  setEmailValidationMessage(`Invalid Email Address (${res.result}). Please enter a valid email address before proceeding.`);
+                }
+              }}
+              placeholder="customer@example.com"
+            />
+
+            {emailValidationMessage && (
+              <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-500 text-xs font-bold flex items-center space-x-2">
+                <XCircle className="w-5 h-5 flex-shrink-0" />
+                <span>{emailValidationMessage}</span>
+              </div>
+            )}
+
+            {isEmailValidated && (
+              <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-bold flex items-center space-x-2">
+                <CheckCircle2 className="w-5 h-5 flex-shrink-0" />
+                <span>✓ Email Address Verified & Auto-Populated! You can now proceed to complete the order.</span>
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between pt-4 border-t border-slate-200 dark:border-slate-800">
+            <Button type="button" variant="secondary" icon={ArrowLeft} onClick={() => setStep('SELECT')}>
+              Back to Workflow Selection
+            </Button>
+
+            <Button
+              type="button"
+              disabled={!isEmailValidated}
+              icon={ArrowRight}
+              onClick={() => setStep('FORM')}
+              className={!isEmailValidated ? 'opacity-50 cursor-not-allowed' : 'bg-emerald-600 hover:bg-emerald-700 text-white font-bold'}
+            >
+              Proceed to Order Form →
+            </Button>
+          </div>
+        </Card>
+      )}
+
       {/* STEP 2: Form Input */}
       {step === 'FORM' && selectedType && (
         <Card title={selectedType.name} subtitle={selectedType.description}>
@@ -949,7 +1036,41 @@ export const OrderSubmitPage: React.FC = () => {
 
                   return (
                     <div key={field.name} className={field.type === 'textarea' ? 'md:col-span-2' : ''}>
-                      {field.type === 'select' && !isFixedByAdmin ? (
+                      {field.name === 'EMAIL' && !isFixedByAdmin ? (
+                        isEmailValidated ? (
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5 flex items-center justify-between">
+                              <span>{field.label} {field.required && <span className="text-rose-500">*</span>}</span>
+                              <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold flex items-center">
+                                <ShieldCheck className="w-3.5 h-3.5 mr-1 text-emerald-500" /> NeverBounce Verified & Locked
+                              </span>
+                            </label>
+                            <div className="relative flex items-center">
+                              <input
+                                type="email"
+                                readOnly
+                                value={formData.EMAIL || ''}
+                                className="w-full bg-emerald-500/5 dark:bg-emerald-950/20 border border-emerald-500/40 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-900 dark:text-white font-mono cursor-not-allowed pr-28"
+                              />
+                              <div className="absolute right-2.5 flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-bold shadow-xs">
+                                <CheckCircle2 className="w-3.5 h-3.5 text-white" />
+                                <span>Verified</span>
+                              </div>
+                            </div>
+                            <p className="text-[10px] text-slate-400 mt-1 flex items-center">
+                              <Lock className="w-3 h-3 mr-1 text-emerald-500" /> Verified email address is locked to maintain order execution integrity.
+                            </p>
+                          </div>
+                        ) : (
+                          <NeverBounceEmailTester
+                            label={field.label}
+                            required={field.required}
+                            value={formData.EMAIL || ''}
+                            onChange={(val) => handleInputChange('EMAIL', val)}
+                            placeholder={field.placeholder}
+                          />
+                        )
+                      ) : field.type === 'select' && !isFixedByAdmin ? (
                         <CustomSelect
                           label={`${field.label}`}
                           required={field.required}

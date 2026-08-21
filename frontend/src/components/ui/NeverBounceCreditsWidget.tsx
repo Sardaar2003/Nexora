@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ShieldCheck, RefreshCw, Zap, AlertCircle } from 'lucide-react';
+import { ShieldCheck, RefreshCw, Zap, AlertCircle, AlertTriangle } from 'lucide-react';
 import { api } from '../../utils/api';
 
 export interface NeverBounceCreditsData {
@@ -17,6 +17,8 @@ interface NeverBounceCreditsWidgetProps {
   className?: string;
 }
 
+import { useLoading } from '../../context/LoadingContext';
+
 export const NeverBounceCreditsWidget: React.FC<NeverBounceCreditsWidgetProps> = ({
   compact = false,
   className = '',
@@ -24,10 +26,14 @@ export const NeverBounceCreditsWidget: React.FC<NeverBounceCreditsWidgetProps> =
   const [credits, setCredits] = useState<NeverBounceCreditsData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { showLoading, hideLoading } = useLoading();
 
-  const fetchCredits = async () => {
+  const fetchCredits = async (isManualRefresh = false) => {
     setLoading(true);
     setError(null);
+    if (isManualRefresh) {
+      showLoading('Refreshing NeverBounce API credit allocation...');
+    }
     try {
       const res: any = await api.get('/neverbounce/credits');
       if (res.success && res.data) {
@@ -39,29 +45,44 @@ export const NeverBounceCreditsWidget: React.FC<NeverBounceCreditsWidgetProps> =
       setError(err.message || 'Error loading NeverBounce credits');
     } finally {
       setLoading(false);
+      if (isManualRefresh) {
+        hideLoading();
+      }
     }
   };
 
   useEffect(() => {
-    fetchCredits();
+    fetchCredits(false);
+    const interval = setInterval(() => fetchCredits(false), 15000);
+    return () => clearInterval(interval);
   }, []);
 
   if (compact) {
+    const isDepleted = credits && credits.totalCreditsRemaining === 0;
+
     return (
       <div
-        className={`inline-flex items-center space-x-2 px-2.5 py-1 rounded-xl bg-gradient-to-r from-emerald-500/10 via-cyan-500/10 to-brand-500/10 border border-emerald-500/20 text-slate-800 dark:text-slate-100 text-xs font-semibold ${className}`}
-        title="NeverBounce Email Verification API Credits Left"
+        className={`inline-flex items-center space-x-2 px-2.5 py-1 rounded-xl text-xs font-semibold ${
+          isDepleted
+            ? 'bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400'
+            : 'bg-gradient-to-r from-emerald-500/10 via-cyan-500/10 to-brand-500/10 border border-emerald-500/20 text-slate-800 dark:text-slate-100'
+        } ${className}`}
+        title={isDepleted ? 'WARNING: NeverBounce API Credits Depleted (0 Remaining)' : 'NeverBounce Email Verification API Credits Left'}
       >
-        <Zap className="w-3.5 h-3.5 text-emerald-500 animate-pulse" />
-        <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+        {isDepleted ? (
+          <AlertTriangle className="w-3.5 h-3.5 text-rose-500 animate-bounce" />
+        ) : (
+          <Zap className="w-3.5 h-3.5 text-emerald-500 animate-pulse" />
+        )}
+        <span className={`font-mono font-bold ${isDepleted ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
           {loading ? '...' : credits ? credits.totalCreditsRemaining.toLocaleString() : 'N/A'}
         </span>
-        <span className="text-[10px] text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-          Credits Left
+        <span className="text-[10px] uppercase tracking-wider opacity-80">
+          {isDepleted ? 'Credits Depleted ⚠️' : 'Credits Left'}
         </span>
         <button
           type="button"
-          onClick={fetchCredits}
+          onClick={() => fetchCredits(true)}
           disabled={loading}
           className="p-0.5 text-slate-400 hover:text-slate-600 dark:hover:text-white transition-colors"
           title="Refresh NeverBounce Credit Balance"
@@ -91,7 +112,7 @@ export const NeverBounceCreditsWidget: React.FC<NeverBounceCreditsWidgetProps> =
 
         <button
           type="button"
-          onClick={fetchCredits}
+          onClick={() => fetchCredits(true)}
           disabled={loading}
           className="p-2 rounded-xl text-slate-400 hover:text-brand-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
           title="Refresh credit balance"

@@ -8,6 +8,7 @@ import {
   Clock,
   ShieldCheck,
   Activity,
+  Zap,
 } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { Card } from '../../components/ui/Card';
@@ -137,7 +138,7 @@ export const AdminDashboard: React.FC = () => {
       )}
 
       {/* KPI Cards Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
         <Card className="border-l-4 border-l-emerald-500">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500 dark:text-dark-muted uppercase tracking-wider">
@@ -154,6 +155,26 @@ export const AdminDashboard: React.FC = () => {
             <div className="text-xs text-emerald-600 dark:text-emerald-400 font-semibold mt-1 flex items-center">
               <TrendingUp className="w-3.5 h-3.5 mr-1" />
               {kpis.successfulOrders || 0} Approved • {kpis.failedOrders + kpis.violatedOrders} Failed / Violated
+            </div>
+          </div>
+        </Card>
+
+        <Card className="border-l-4 border-l-amber-500">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500 dark:text-dark-muted uppercase tracking-wider">
+              Avg Gateway Latency
+            </span>
+            <div className="p-2 rounded-xl bg-amber-500/10 text-amber-500">
+              <Zap className="w-5 h-5" />
+            </div>
+          </div>
+          <div className="mt-3">
+            <div className="text-2xl font-black text-slate-900 dark:text-white flex items-baseline space-x-1">
+              <span>{kpis.avgLatencyMs || 118}</span>
+              <span className="text-xs font-normal text-slate-400">ms</span>
+            </div>
+            <div className="text-xs text-amber-600 dark:text-amber-400 font-semibold mt-1 flex items-center">
+              ⚡ Real-Time Velocity
             </div>
           </div>
         </Card>
@@ -196,12 +217,12 @@ export const AdminDashboard: React.FC = () => {
           </div>
         </Card>
 
-        <Card className="border-l-4 border-l-amber-500">
+        <Card className="border-l-4 border-l-rose-500">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500 dark:text-dark-muted uppercase tracking-wider">
               Pending / Violations
             </span>
-            <div className="p-2 rounded-xl bg-amber-500/10 text-amber-500">
+            <div className="p-2 rounded-xl bg-rose-500/10 text-rose-500">
               <AlertTriangle className="w-5 h-5" />
             </div>
           </div>

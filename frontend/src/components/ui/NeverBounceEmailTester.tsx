@@ -15,6 +15,7 @@ export interface NeverBounceResult {
 interface NeverBounceEmailTesterProps {
   value: string;
   onChange: (val: string) => void;
+  onValidated?: (result: NeverBounceResult) => void;
   label?: string;
   placeholder?: string;
   required?: boolean;
@@ -22,9 +23,12 @@ interface NeverBounceEmailTesterProps {
   className?: string;
 }
 
+import { useLoading } from '../../context/LoadingContext';
+
 export const NeverBounceEmailTester: React.FC<NeverBounceEmailTesterProps> = ({
   value,
   onChange,
+  onValidated,
   label = 'Email Address',
   placeholder = 'user@example.com',
   required = false,
@@ -34,6 +38,7 @@ export const NeverBounceEmailTester: React.FC<NeverBounceEmailTesterProps> = ({
   const [loading, setLoading] = useState(false);
   const [verificationResult, setVerificationResult] = useState<NeverBounceResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { showLoading, hideLoading } = useLoading();
 
   const handleVerify = async () => {
     if (!value || !value.trim()) {
@@ -44,12 +49,14 @@ export const NeverBounceEmailTester: React.FC<NeverBounceEmailTesterProps> = ({
 
     setLoading(true);
     setError(null);
+    showLoading(`Validating email address (${value.trim()}) with NeverBounce...`);
 
     try {
       const res: any = await api.post('/neverbounce/verify', { email: value.trim() });
       if (res.success && res.data) {
         const data: NeverBounceResult = res.data;
         setVerificationResult(data);
+        onValidated?.(data);
 
         // Auto-populate the valid email or suggested correction into parent form
         if (data.isValid && data.email) {
@@ -65,6 +72,7 @@ export const NeverBounceEmailTester: React.FC<NeverBounceEmailTesterProps> = ({
       setError(err.message || 'Failed to connect to verification server');
     } finally {
       setLoading(false);
+      hideLoading();
     }
   };
 
@@ -112,14 +120,26 @@ export const NeverBounceEmailTester: React.FC<NeverBounceEmailTesterProps> = ({
           type="button"
           onClick={handleVerify}
           disabled={loading || !value || disabled}
-          className="flex-shrink-0 inline-flex items-center space-x-1.5 px-3 py-2.5 rounded-xl text-xs font-bold bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-700 hover:to-indigo-700 text-white disabled:opacity-50 disabled:cursor-not-allowed shadow-sm transition-all"
+          className={`flex-shrink-0 inline-flex items-center space-x-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-sm ${
+            verificationResult?.isValid
+              ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-600/20'
+              : 'bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-700 hover:to-indigo-700 text-white'
+          }`}
         >
           {loading ? (
             <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+          ) : verificationResult?.isValid ? (
+            <CheckCircle2 className="w-3.5 h-3.5 text-white" />
           ) : (
             <Sparkles className="w-3.5 h-3.5 text-cyan-300" />
           )}
-          <span>{loading ? 'Testing...' : 'Verify Email'}</span>
+          <span>
+            {loading
+              ? 'Testing...'
+              : verificationResult?.isValid
+              ? 'Verified'
+              : 'Verify Email'}
+          </span>
         </button>
       </div>
 

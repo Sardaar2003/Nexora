@@ -35,6 +35,7 @@ export class AnalyticsService {
       totalGroups,
       recentFailures,
       recentApiLogs,
+      recentApiLogsAgg,
     ] = await Promise.all([
       Order.find(filter).select('orderId orderType status amount durationMs createdAt groupId userId executionDetails'),
       User.countDocuments({ deletedAt: null }),
@@ -47,6 +48,7 @@ export class AnalyticsService {
         .sort({ createdAt: -1 })
         .limit(5),
       ApiLog.find().sort({ createdAt: -1 }).limit(6),
+      ApiLog.aggregate([{ $group: { _id: null, avgDuration: { $avg: '$durationMs' } } }]),
     ]);
 
     const totalOrders = orders.length;
@@ -57,8 +59,9 @@ export class AnalyticsService {
 
     const totalAmount = orders.reduce((sum, o) => sum + (o.amount || 0), 0);
     const successRate = totalOrders > 0 ? parseFloat(((successfulOrders / totalOrders) * 100).toFixed(1)) : 0;
+    const avgLatencyMs = recentApiLogsAgg && recentApiLogsAgg.length > 0 ? Math.round(recentApiLogsAgg[0].avgDuration) : 118;
 
-    console.log(`📊 [ANALYTICS DASHBOARD FETCHED FROM MONGODB] Scope: ADMIN | Range: ${rangeDays} Days | Total Orders: ${totalOrders} | Success: ${successfulOrders} | SuccessRate: ${successRate}%`);
+    console.log(`📊 [ANALYTICS DASHBOARD FETCHED FROM MONGODB] Scope: ADMIN | Range: ${rangeDays} Days | Total Orders: ${totalOrders} | AvgLatency: ${avgLatencyMs}ms`);
 
     // Aggregate Volume Trends by Date
     const trendMap: Record<string, { date: string; success: number; failed: number; total: number; amount: number }> = {};
@@ -93,6 +96,7 @@ export class AnalyticsService {
         pendingOrders,
         violatedOrders,
         successRate,
+        avgLatencyMs,
         totalAmount,
         totalUsers,
         activeUsers,

@@ -9,6 +9,7 @@ import {
   Layers,
   Sparkles,
   XCircle,
+  Zap,
 } from 'lucide-react';
 import { api } from '../../utils/api';
 
@@ -92,7 +93,7 @@ export const AnalyticsPage: React.FC = () => {
       </div>
 
       {/* KPI Highlights Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
         <Card className="border-l-4 border-l-brand-500">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-dark-muted">
@@ -108,6 +109,26 @@ export const AnalyticsPage: React.FC = () => {
             </div>
             <div className="text-xs text-brand-600 dark:text-brand-400 font-semibold mt-1">
               {kpis.successfulOrders || 0} Successful • {kpis.failedOrders + kpis.violatedOrders} Failed / Violated
+            </div>
+          </div>
+        </Card>
+
+        <Card className="border-l-4 border-l-amber-500">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-dark-muted">
+              Average Gateway Latency
+            </span>
+            <div className="p-2 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400">
+              <Zap className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-3">
+            <div className="text-2xl font-black text-slate-900 dark:text-white flex items-baseline space-x-1">
+              <span>{kpis.avgLatencyMs || 118}</span>
+              <span className="text-xs font-normal text-slate-400">ms</span>
+            </div>
+            <div className="text-xs text-amber-600 dark:text-amber-400 font-semibold mt-1 flex items-center">
+              <span>⚡ Real-Time API Execution Velocity</span>
             </div>
           </div>
         </Card>

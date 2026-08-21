@@ -93,11 +93,30 @@ export async function verifyEmail(email: string): Promise<NeverBounceCheckRespon
           executionTime: response.execution_time || response.executionTime,
           isMocked: false,
         };
+      } else if (response?.status === 'out_of_credits') {
+        return {
+          success: false,
+          email: cleanEmail,
+          result: 'unknown',
+          isValid: false,
+          flags: ['out_of_credits'],
+          message: 'NeverBounce verification quota depleted (0 credits remaining). Please contact Administrator to top up API credits.',
+        };
       } else {
         // SDK returned error/auth_failure (e.g. invalid API key) -> Fallback to dev sandbox check
         return mockEmailCheck(cleanEmail, `NeverBounce Status: ${response?.status || 'auth_failure'}`);
       }
     } catch (sdkError: any) {
+      if (sdkError?.message?.toLowerCase().includes('credit')) {
+        return {
+          success: false,
+          email: cleanEmail,
+          result: 'unknown',
+          isValid: false,
+          flags: ['out_of_credits'],
+          message: 'NeverBounce API verification quota depleted (0 credits remaining). Please contact Administrator.',
+        };
+      }
       console.warn('NeverBounce SDK call error, trying fallback sandbox check:', sdkError?.message || sdkError);
       return mockEmailCheck(cleanEmail, `SDK Warning: ${sdkError?.message || 'Invalid API response'}`);
     }
@@ -127,6 +146,15 @@ export async function verifyEmail(email: string): Promise<NeverBounceCheckRespon
         suggestedCorrection: data.suggested_correction || undefined,
         executionTime: data.execution_time,
         isMocked: false,
+      };
+    } else if (data?.status === 'out_of_credits') {
+      return {
+        success: false,
+        email: cleanEmail,
+        result: 'unknown',
+        isValid: false,
+        flags: ['out_of_credits'],
+        message: 'NeverBounce verification quota depleted (0 credits remaining). Please contact Administrator.',
       };
     } else {
       return mockEmailCheck(cleanEmail, `NeverBounce API Error: ${data?.message || 'Unknown response'}`);

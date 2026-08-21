@@ -47,11 +47,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const visibleAdminItems = adminNavItems.filter((item) => hasPermission(item.permission));
 
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-slate-900 dark:bg-dark-card text-slate-100 border-r border-slate-800 dark:border-dark-border transition-all duration-300 shadow-xl relative">
+    <div className="flex flex-col h-full bg-white dark:bg-dark-card text-slate-800 dark:text-slate-100 border-r border-slate-200 dark:border-dark-border transition-colors duration-300 shadow-xl relative">
       {/* Brand Header & Primary Sidebar Toggle */}
-      <div className={`h-16 flex items-center border-b border-slate-800 dark:border-dark-border flex-shrink-0 ${
-        collapsed ? 'justify-center px-2' : 'justify-between px-4'
-      }`}>
+      <div
+        className={`h-16 flex items-center border-b border-slate-200 dark:border-dark-border flex-shrink-0 ${
+          collapsed ? 'justify-center px-2' : 'justify-between px-4'
+        }`}
+      >
         <div className="flex items-center space-x-3 min-w-0">
           <button
             type="button"
@@ -59,14 +61,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
             className="w-9 h-9 rounded-xl bg-gradient-to-tr from-brand-500 via-indigo-500 to-cyan-400 p-0.5 shadow-md shadow-brand-500/20 flex-shrink-0 hover:scale-105 transition-transform"
             title={collapsed ? 'Click to expand sidebar' : 'Click to collapse sidebar'}
           >
-            <div className="w-full h-full bg-slate-950 rounded-[10px] flex items-center justify-center">
+            <div className="w-full h-full bg-slate-900 dark:bg-slate-950 rounded-[10px] flex items-center justify-center">
               <Sparkles className="w-5 h-5 text-brand-400" />
             </div>
           </button>
           {!collapsed && (
             <Link to="/dashboard" onClick={onCloseMobile} className="flex items-center">
-              <span className="text-lg font-black tracking-wider text-white whitespace-nowrap">
-                NEXORA<span className="text-brand-400 font-light ml-1 text-xs">PORTAL</span>
+              <span className="text-lg font-black tracking-wider text-slate-900 dark:text-white whitespace-nowrap">
+                NEXORA<span className="text-brand-500 dark:text-brand-400 font-light ml-1 text-xs">PORTAL</span>
               </span>
             </Link>
           )}
@@ -75,7 +77,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Mobile Close Button */}
         <button
           onClick={onCloseMobile}
-          className="md:hidden p-1.5 rounded-lg text-slate-400 hover:bg-slate-800"
+          className="md:hidden p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
         >
           <X className="w-5 h-5" />
         </button>
@@ -84,7 +86,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {!collapsed && (
           <button
             onClick={onToggleCollapse}
-            className="hidden md:flex items-center justify-center p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            className="hidden md:flex items-center justify-center p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             title="Collapse Sidebar"
           >
             <ChevronLeft className="w-4 h-4" />
@@ -98,11 +100,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {visibleCoreItems.length > 0 && (
           <div>
             {!collapsed ? (
-              <h3 className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">
+              <h3 className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-2">
                 Core Operations
               </h3>
             ) : (
-              <div className="h-px bg-slate-800 my-2" />
+              <div className="h-px bg-slate-200 dark:bg-slate-800 my-2" />
             )}
             <nav className="space-y-1.5">
               {visibleCoreItems.map((item) => {
@@ -118,11 +120,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     } ${
                       isActive
                         ? 'bg-brand-600 text-white font-bold shadow-lg shadow-brand-600/30'
-                        : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 hover:text-slate-900 dark:hover:text-white'
                     }`}
                     title={collapsed ? item.label : undefined}
                   >
-                    <Icon className={`w-4 h-4 flex-shrink-0 ${isActive ? 'text-white' : 'text-slate-400 group-hover:text-white'}`} />
+                    <Icon
+                      className={`w-4 h-4 flex-shrink-0 ${
+                        isActive
+                          ? 'text-white'
+                          : 'text-slate-400 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-white'
+                      }`}
+                    />
                     {!collapsed && <span className="whitespace-nowrap">{item.label}</span>}
                   </Link>
                 );
@@ -135,11 +143,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {visibleAdminItems.length > 0 && (
           <div>
             {!collapsed ? (
-              <h3 className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">
+              <h3 className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-2">
                 Administration
               </h3>
             ) : (
-              <div className="h-px bg-slate-800 my-2" />
+              <div className="h-px bg-slate-200 dark:bg-slate-800 my-2" />
             )}
             <nav className="space-y-1.5">
               {visibleAdminItems.map((item) => {
@@ -155,11 +163,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     } ${
                       isActive
                         ? 'bg-brand-600 text-white font-bold shadow-lg shadow-brand-600/30'
-                        : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 hover:text-slate-900 dark:hover:text-white'
                     }`}
                     title={collapsed ? item.label : undefined}
                   >
-                    <Icon className={`w-4 h-4 flex-shrink-0 ${isActive ? 'text-white' : 'text-slate-400 group-hover:text-white'}`} />
+                    <Icon
+                      className={`w-4 h-4 flex-shrink-0 ${
+                        isActive
+                          ? 'text-white'
+                          : 'text-slate-400 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-white'
+                      }`}
+                    />
                     {!collapsed && <span className="whitespace-nowrap">{item.label}</span>}
                   </Link>
                 );
@@ -174,7 +188,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   return (
     <>
       {/* Desktop Sidebar */}
-      <aside className={`hidden md:block fixed left-0 top-0 bottom-0 z-40 transition-all duration-300 ${collapsed ? 'w-16' : 'w-64'}`}>
+      <aside
+        className={`hidden md:block fixed left-0 top-0 bottom-0 z-40 transition-all duration-300 ${
+          collapsed ? 'w-16' : 'w-64'
+        }`}
+      >
         {sidebarContent}
       </aside>
 
@@ -182,9 +200,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {mobileOpen && (
         <div className="md:hidden fixed inset-0 z-50 flex">
           <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs" onClick={onCloseMobile} />
-          <div className="relative flex-1 max-w-xs w-full">
-            {sidebarContent}
-          </div>
+          <div className="relative flex-1 max-w-xs w-full">{sidebarContent}</div>
         </div>
       )}
     </>
