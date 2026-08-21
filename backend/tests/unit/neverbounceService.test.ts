@@ -3,7 +3,7 @@ import { verifyEmail, getAccountCredits } from '../../src/services/neverbounceSe
 
 describe('NeverBounce Service', () => {
   it('should validate valid email address correctly', async () => {
-    const res = await verifyEmail('valid@example.com');
+    const res = await verifyEmail('support@neverbounce.com');
     expect(res.success).toBe(true);
     expect(res.isValid).toBe(true);
   });

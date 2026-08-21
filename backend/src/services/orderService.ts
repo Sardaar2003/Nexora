@@ -7,6 +7,39 @@ import { maskSensitiveObject } from '../utils/masking.js';
 import { AppError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
 
+export function evaluateDuplicateViolation(priorOrders: any[]): any | null {
+  for (const priorOrder of priorOrders) {
+    if (priorOrder.status === 'SUCCESS' || priorOrder.status === 'PROCESSING' || priorOrder.status === 'SUBMITTED') {
+      // Successful or in-flight transaction -> ALWAYS block duplicate execution for this product
+      return priorOrder;
+    }
+
+    // For FAILED / DECLINED / VIOLATED prior orders:
+    // Inspect server response detail to see if failure was specifically caused by Invalid CVV or Invalid Expiration Date
+    const errDetail = [
+      priorOrder.executionDetails?.lastError,
+      priorOrder.executionDetails?.rawResponse?.errors?.[0]?.detail,
+      priorOrder.executionDetails?.rawResponse?.errors?.[0]?.title,
+      priorOrder.executionDetails?.rawResponse?.message,
+      JSON.stringify(priorOrder.executionDetails?.rawResponse || {}),
+    ].filter(Boolean).join(' ').toLowerCase();
+
+    const isCvvOrExpiryIssue =
+      errDetail.includes('cvv') ||
+      errDetail.includes('cvv2') ||
+      errDetail.includes('security code') ||
+      errDetail.includes('expir') ||
+      errDetail.includes('expiry');
+
+    if (!isCvvOrExpiryIssue) {
+      // Hard decline / non-CVV/Expiry error -> BLOCK retry as duplicate for this product!
+      return priorOrder;
+    }
+  }
+
+  return null;
+}
+
 export class OrderService {
   static async submitOrder(
     user: IUser,
@@ -40,65 +73,44 @@ export class OrderService {
     const maskedPayload = maskSensitiveObject(transformedPayload);
     const userGroupId = user.groupIds && user.groupIds.length > 0 ? user.groupIds[0] : undefined;
 
-    // 4. Duplicate Record Violation Check (Credit Card Number duplicates)
+    // 4. Duplicate Record Violation Check (1 Card / Account Per Product Policy Enforcement)
     // Retry is ONLY allowed if the prior failed response explicitly indicated an Invalid CVV or Invalid Expiration Date.
+    // Duplicate violations are scoped per Product ID (PRODID) - 1 card/account per product.
     const credNum = transformedPayload.CREDNUM ? String(transformedPayload.CREDNUM).trim() : '';
-    const email = (transformedPayload.EMAIL || '').toLowerCase().trim();
+    const acctNum = transformedPayload.ACCTNUM ? String(transformedPayload.ACCTNUM).trim() : '';
+    const prodId = transformedPayload.PRODID ? String(transformedPayload.PRODID).trim() : '';
 
     let existingDuplicate = null;
 
-    if (credNum) {
-      // Find latest prior orders for this Credit Card Number
-      const priorOrders = await Order.find({
+    if ((credNum || acctNum) && prodId) {
+      const queryFilter: Record<string, any> = {
         orderType,
-        'payload.CREDNUM': credNum,
-      }).sort({ createdAt: -1 });
+        'payload.PRODID': prodId,
+      };
 
-      for (const priorOrder of priorOrders) {
-        if (priorOrder.status === 'SUCCESS' || priorOrder.status === 'PROCESSING' || priorOrder.status === 'SUBMITTED') {
-          // Successful or in-flight transaction -> ALWAYS block duplicate execution
-          existingDuplicate = priorOrder;
-          break;
-        }
-
-        // For FAILED / DECLINED / VIOLATED prior orders:
-        // Inspect server response detail to see if failure was specifically caused by Invalid CVV or Invalid Expiry
-        const errDetail = [
-          priorOrder.executionDetails?.lastError,
-          priorOrder.executionDetails?.rawResponse?.errors?.[0]?.detail,
-          priorOrder.executionDetails?.rawResponse?.errors?.[0]?.title,
-          priorOrder.executionDetails?.rawResponse?.message,
-          JSON.stringify(priorOrder.executionDetails?.rawResponse || {}),
-        ].filter(Boolean).join(' ').toLowerCase();
-
-        const isCvvOrExpiryIssue =
-          errDetail.includes('cvv') ||
-          errDetail.includes('cvv2') ||
-          errDetail.includes('security code') ||
-          errDetail.includes('expir') ||
-          errDetail.includes('expiry');
-
-        if (!isCvvOrExpiryIssue) {
-          // Hard decline / non-CVV/Expiry error (e.g., "Do Not Honor", "XML error", etc.) -> BLOCK retry as duplicate!
-          existingDuplicate = priorOrder;
-          break;
-        }
-
-        // If it WAS an invalid CVV or Expiration error, allow another trial (loop continues without setting existingDuplicate)
+      if (credNum) {
+        queryFilter['payload.CREDNUM'] = credNum;
+      } else if (acctNum) {
+        queryFilter['payload.ACCTNUM'] = acctNum;
       }
+
+      // Find latest prior orders for this Card/ACH Account and Product ID
+      const priorOrders = await Order.find(queryFilter).sort({ createdAt: -1 });
+      existingDuplicate = evaluateDuplicateViolation(priorOrders as any);
     }
 
     if (existingDuplicate) {
-      const maskedCard = credNum ? `****${credNum.slice(-4)}` : '****';
-      const violationNote = `DUPLICATE_ORDER_VIOLATION: Order execution blocked BEFORE hitting API server. Credit Card (${maskedCard}) already has an existing transaction record under Order ${existingDuplicate.orderId} (Status: ${existingDuplicate.status}). Single execution policy enforced.`;
+      const maskedPayment = credNum ? `Card ****${credNum.slice(-4)}` : `ACH Account ****${acctNum.slice(-4)}`;
+      const violationNote = `DUPLICATE_ORDER_VIOLATION: Single-execution policy violation. ${maskedPayment} already has an existing transaction record for Product ID [${prodId}] under Order ${existingDuplicate.orderId} (Status: ${existingDuplicate.status}). 1 Card Per Product policy enforced.`;
 
       console.warn('\n==================================================');
       console.warn('💥 [DUPLICATE ORDER VIOLATION DETECTED]');
       console.warn('Blocked Order Execution BEFORE hitting API Gateway!');
       console.warn('Matching Order in DB:', existingDuplicate.orderId);
+      console.warn('Matching Product ID:', prodId);
       console.warn('Matching Order Status:', existingDuplicate.status);
-      console.warn('Matching Card Number:', maskedCard);
-      console.warn('Reason: Prior response was not a CVV/Expiry error (e.g. Do Not Honor or Success). Duplicate trial blocked.');
+      console.warn('Matching Payment Method:', maskedPayment);
+      console.warn('Reason: 1 Card Per Product policy violation. Duplicate trial for Product ID [' + prodId + '] blocked.');
       console.warn('Action: Classified as VIOLATED and saved audit log.');
       console.warn('==================================================\n');
 
