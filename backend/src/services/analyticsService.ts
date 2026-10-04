@@ -4,6 +4,7 @@ import { User } from '../models/User.js';
 import { Group } from '../models/Group.js';
 import { ApiLog } from '../models/ApiLog.js';
 import { IUser } from '../models/User.js';
+import { categorizeOrderFailure } from '../utils/failureCategorizer.js';
 
 export class AnalyticsService {
   static async getDashboardMetrics(user: IUser, rangeDays = 30) {
@@ -23,6 +24,137 @@ export class AnalyticsService {
     } else {
       return this.getAdminMetrics(baseFilter, rangeDays);
     }
+  }
+
+  static async getFailureCategoryMetrics(
+    user: IUser,
+    rangeDays = 30,
+    categoryFilter?: string,
+    orderTypeFilter?: string
+  ) {
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() - rangeDays);
+
+    const filter: Record<string, any> = {
+      createdAt: { $gte: startDate },
+      status: { $in: ['FAILED', 'DECLINED', 'VIOLATED'] },
+    };
+
+    if (user.role === 'USER') {
+      filter.userId = user._id;
+    } else if (user.role === 'MANAGER') {
+      filter.groupId = { $in: user.groupIds };
+    }
+
+    if (orderTypeFilter) {
+      filter.orderType = orderTypeFilter;
+    }
+
+    const failureOrders = await Order.find(filter)
+      .populate('userId', 'firstName lastName email')
+      .populate('groupId', 'name code')
+      .sort({ createdAt: -1 });
+
+    // Category breakdown map
+    const categoryCounts: Record<string, number> = {
+      POLICY_DUPLICATE_VIOLATION: 0,
+      GATEWAY_DECLINED: 0,
+      GATEWAY_EXECUTION_FAILURE: 0,
+      SCHEMA_VALIDATION_ERROR: 0,
+      SYSTEM_TIMEOUT_ERROR: 0,
+      AUTH_PERMISSION_DENIED: 0,
+    };
+
+    const typeCounts: Record<string, number> = {};
+
+    // Trend map by date & category
+    const trendMap: Record<string, Record<string, any>> = {};
+    for (let i = rangeDays - 1; i >= 0; i--) {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      const dateStr = d.toISOString().split('T')[0];
+      trendMap[dateStr] = {
+        date: dateStr,
+        totalFailures: 0,
+        POLICY_DUPLICATE_VIOLATION: 0,
+        GATEWAY_DECLINED: 0,
+        GATEWAY_EXECUTION_FAILURE: 0,
+        SCHEMA_VALIDATION_ERROR: 0,
+        SYSTEM_TIMEOUT_ERROR: 0,
+        AUTH_PERMISSION_DENIED: 0,
+      };
+    }
+
+    const categorizedList: Array<any> = [];
+
+    failureOrders.forEach(ord => {
+      let cat = ord.executionDetails?.failureCategory;
+      if (!cat) {
+        cat = categorizeOrderFailure(
+          ord.status,
+          ord.executionDetails?.lastError,
+          ord.status === 'VIOLATED' ? 409 : 400
+        ) || 'GATEWAY_EXECUTION_FAILURE';
+      }
+
+      if (categoryFilter && categoryFilter !== 'ALL' && cat !== categoryFilter) {
+        return;
+      }
+
+      categoryCounts[cat] = (categoryCounts[cat] || 0) + 1;
+      typeCounts[ord.orderType] = (typeCounts[ord.orderType] || 0) + 1;
+
+      const dateStr = ord.createdAt.toISOString().split('T')[0];
+      if (trendMap[dateStr]) {
+        trendMap[dateStr].totalFailures += 1;
+        trendMap[dateStr][cat] = (trendMap[dateStr][cat] || 0) + 1;
+      }
+
+      categorizedList.push({
+        _id: ord._id,
+        orderId: ord.orderId,
+        orderType: ord.orderType,
+        status: ord.status,
+        customerReference: ord.customerReference,
+        failureCategory: cat,
+        errorDetails: ord.executionDetails?.lastError || 'Unspecified execution error',
+        createdAt: ord.createdAt,
+        user: ord.userId,
+        group: ord.groupId,
+        amount: ord.amount,
+      });
+    });
+
+    const totalFailures = categorizedList.length;
+
+    const categoryBreakdown = Object.entries(categoryCounts).map(([catKey, count]) => ({
+      categoryKey: catKey,
+      count,
+      percentage: totalFailures > 0 ? parseFloat(((count / totalFailures) * 100).toFixed(1)) : 0,
+    }));
+
+    const orderTypeBreakdown = Object.entries(typeCounts).map(([typeKey, count]) => ({
+      orderType: typeKey,
+      count,
+      percentage: totalFailures > 0 ? parseFloat(((count / totalFailures) * 100).toFixed(1)) : 0,
+    }));
+
+    console.log(`📉 [FAILURE ANALYSIS METRICS] Scope: ${user.role} | Range: ${rangeDays} Days | Total Failures Analyzed: ${totalFailures}`);
+
+    return {
+      kpis: {
+        totalFailures,
+        topFailureCategory: categoryBreakdown.sort((a, b) => b.count - a.count)[0]?.categoryKey || 'NONE',
+        policyViolationsCount: categoryCounts.POLICY_DUPLICATE_VIOLATION,
+        gatewayDeclinesCount: categoryCounts.GATEWAY_DECLINED,
+        executionErrorsCount: categoryCounts.GATEWAY_EXECUTION_FAILURE,
+        validationErrorsCount: categoryCounts.SCHEMA_VALIDATION_ERROR,
+      },
+      categoryBreakdown,
+      orderTypeBreakdown,
+      dailyTrends: Object.values(trendMap),
+      recentFailures: categorizedList.slice(0, 50),
+    };
   }
 
   private static async getAdminMetrics(filter: Record<string, any>, rangeDays: number) {

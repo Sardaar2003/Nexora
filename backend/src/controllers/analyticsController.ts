@@ -15,4 +15,26 @@ export class AnalyticsController {
       next(error);
     }
   }
+
+  static async getFailureAnalysis(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const days = req.query.days ? parseInt(req.query.days as string, 10) : 30;
+      const category = req.query.category as string | undefined;
+      const orderType = req.query.orderType as string | undefined;
+
+      const failureMetrics = await AnalyticsService.getFailureCategoryMetrics(
+        req.user!,
+        days,
+        category,
+        orderType
+      );
+
+      return res.status(200).json({
+        success: true,
+        data: failureMetrics,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
 }

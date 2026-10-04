@@ -67,7 +67,7 @@ export const AnalyticsPage: React.FC = () => {
             NEXORA Operational Analytics & Telemetry
           </h1>
           <p className="text-xs text-slate-500 dark:text-dark-muted mt-1 max-w-2xl">
-            Real-time execution velocity, module plugin performance metrics, and automated compliance violation telemetry across the NEXORA Portal.
+            Real-time execution velocity, module plugin performance metrics, and operational throughput telemetry across the NEXORA Portal.
           </p>
         </div>
 

@@ -8,6 +8,8 @@ import {
   CheckCircle2,
   ArrowRight,
   ArrowLeft,
+  ArrowUp,
+  ArrowDown,
   ShieldCheck,
   AlertCircle,
   ShoppingCart,
@@ -709,6 +711,17 @@ export const OrderSubmitPage: React.FC = () => {
     if (editingProductId === productId) setEditingProductId(null);
   };
 
+  const handleMoveProductOrder = (index: number, direction: 'UP' | 'DOWN') => {
+    const targetIndex = direction === 'UP' ? index - 1 : index + 1;
+    if (targetIndex < 0 || targetIndex >= productsState.length) return;
+    setProductsState((prev) => {
+      const updated = [...prev];
+      const [moved] = updated.splice(index, 1);
+      updated.splice(targetIndex, 0, moved);
+      return updated;
+    });
+  };
+
   const handleAddProduct = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newProduct.name || !newProduct.prodId || !newProduct.promoId) return;
@@ -984,11 +997,12 @@ export const OrderSubmitPage: React.FC = () => {
             {/* Interactive Visual Product Selector */}
             {selectedType.typeId === 'TYPE_IMPORT_SALE' && (
               <div className="space-y-3">
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
-                  Select Product Package <span className="text-rose-500">*</span>
+                <label className="block text-xs font-black text-slate-800 dark:text-slate-200 uppercase tracking-wider flex items-center space-x-1">
+                  <span>SELECT PRODUCT PACKAGE</span>
+                  <span className="text-rose-500 font-bold">*</span>
                 </label>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {selectedType.products
                     ?.filter((p) => p.enabled)
                     .map((prod) => {
@@ -998,45 +1012,53 @@ export const OrderSubmitPage: React.FC = () => {
                         <div
                           key={prod.id}
                           onClick={() => handleProductSelect(prod.id)}
-                          className={`p-4 rounded-2xl border cursor-pointer transition-all duration-200 flex flex-col justify-between space-y-3 relative group ${
+                          className={`p-4 rounded-2xl border cursor-pointer transition-all duration-300 flex flex-col justify-between space-y-4 relative group ${
                             isSelected
-                              ? 'bg-brand-500/10 border-brand-500 dark:border-brand-500 ring-2 ring-brand-500/20 shadow-md'
-                              : 'bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                              ? 'bg-slate-900 border-2 border-indigo-500 shadow-[0_0_25px_rgba(99,102,241,0.25)] ring-1 ring-indigo-500/50'
+                              : 'bg-slate-900/60 border border-slate-800/90 hover:border-slate-700 hover:bg-slate-900/80'
                           }`}
                         >
                           <div className="flex items-start justify-between">
-                            <div className="flex items-center space-x-3">
+                            <div className="flex items-center space-x-3.5">
                               <div
-                                className={`w-9 h-9 rounded-xl flex items-center justify-center transition-colors ${
+                                className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors shadow-sm ${
                                   isSelected
-                                    ? 'bg-brand-500 text-white'
-                                    : 'bg-slate-100 dark:bg-slate-900 text-slate-400 group-hover:text-slate-200'
+                                    ? 'bg-indigo-600 text-white'
+                                    : 'bg-slate-800/80 text-slate-400 group-hover:text-slate-200'
                                 }`}
                               >
                                 <Package className="w-5 h-5" />
                               </div>
                               <div>
-                                <h4 className="font-bold text-slate-900 dark:text-white text-xs">{prod.name}</h4>
-                                <span className="text-[10px] text-slate-400">Package Identifier</span>
+                                <h4 className="font-extrabold text-white text-sm tracking-tight">{prod.name}</h4>
+                                <span className="text-[11px] text-slate-400 font-medium">Package Identifier</span>
                               </div>
                             </div>
 
                             <div
-                              className={`w-5 h-5 rounded-full border flex items-center justify-center transition-all ${
+                              className={`w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all ${
                                 isSelected
-                                  ? 'border-brand-500 bg-brand-500 text-white scale-110'
-                                  : 'border-slate-300 dark:border-slate-700'
+                                  ? 'border-indigo-400 bg-indigo-500 text-white scale-105 shadow-md shadow-indigo-500/30'
+                                  : 'border-slate-700 bg-transparent'
                               }`}
                             >
                               {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
                             </div>
                           </div>
 
-                          <div className="flex items-center space-x-2 text-[10px] font-mono pt-1">
-                            <span className="bg-slate-100 dark:bg-slate-900 text-brand-400 font-bold px-2.5 py-1 rounded-lg border border-slate-200/80 dark:border-slate-800">
+                          <div className="flex items-center space-x-2.5 text-[11px] font-mono pt-1">
+                            <span className={`px-3 py-1.5 rounded-xl font-extrabold border transition-all ${
+                              isSelected
+                                ? 'bg-indigo-950/80 text-indigo-300 border-indigo-500/40 shadow-inner'
+                                : 'bg-indigo-950/30 text-indigo-400/90 border border-indigo-900/40'
+                            }`}>
                               PRODID: {prod.prodId}
                             </span>
-                            <span className="bg-slate-100 dark:bg-slate-900 text-brand-400 font-bold px-2.5 py-1 rounded-lg border border-slate-200/80 dark:border-slate-800">
+                            <span className={`px-3 py-1.5 rounded-xl font-extrabold border transition-all ${
+                              isSelected
+                                ? 'bg-indigo-950/80 text-indigo-300 border-indigo-500/40 shadow-inner'
+                                : 'bg-indigo-950/30 text-indigo-400/90 border border-indigo-900/40'
+                            }`}>
                               PROMOID: {prod.promoId}
                             </span>
                           </div>
@@ -1551,7 +1573,7 @@ export const OrderSubmitPage: React.FC = () => {
 
               {/* Product List */}
               <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
-                {productsState.map((prod) => {
+                {productsState.map((prod, index) => {
                   const isEditing = editingProductId === prod.id;
 
                   return (
@@ -1592,7 +1614,27 @@ export const OrderSubmitPage: React.FC = () => {
                       ) : (
                         /* Display View */
                         <div className="flex items-center justify-between gap-4">
-                          <div className="flex items-center space-x-3">
+                          <div className="flex items-center space-x-2">
+                            <div className="flex items-center space-x-1 bg-slate-100 dark:bg-slate-900 p-1 rounded-lg border border-slate-200 dark:border-slate-800 mr-1">
+                              <button
+                                type="button"
+                                disabled={index === 0}
+                                onClick={() => handleMoveProductOrder(index, 'UP')}
+                                className="p-1 rounded text-slate-600 dark:text-slate-400 hover:text-brand-500 disabled:opacity-30 transition-colors"
+                                title="Move Package Up"
+                              >
+                                <ArrowUp className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={index === productsState.length - 1}
+                                onClick={() => handleMoveProductOrder(index, 'DOWN')}
+                                className="p-1 rounded text-slate-600 dark:text-slate-400 hover:text-brand-500 disabled:opacity-30 transition-colors"
+                                title="Move Package Down"
+                              >
+                                <ArrowDown className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                             <span className="font-bold text-slate-900 dark:text-white text-sm">{prod.name}</span>
                             <span className="font-mono text-xs text-brand-400 bg-brand-500/10 px-2.5 py-1 rounded-lg border border-brand-500/20 font-bold whitespace-nowrap">
                               PRODID: {prod.prodId} | PROMOID: {prod.promoId}

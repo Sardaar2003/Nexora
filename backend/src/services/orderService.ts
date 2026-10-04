@@ -6,6 +6,7 @@ import { orderRegistry } from '../orderTypes/orderPluginRegistry.js';
 import { maskSensitiveObject } from '../utils/masking.js';
 import { AppError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
+import { categorizeOrderFailure } from '../utils/failureCategorizer.js';
 
 export function evaluateDuplicateViolation(priorOrders: any[]): any | null {
   for (const priorOrder of priorOrders) {
@@ -134,6 +135,7 @@ export class OrderService {
           attemptCount: 1,
           idempotencyKey,
           lastError: violationNote,
+          failureCategory: 'POLICY_DUPLICATE_VIOLATION',
         },
         statusHistory: [
           { status: 'SUBMITTED', timestamp: new Date(), note: 'Order submission received.' },
@@ -210,6 +212,12 @@ export class OrderService {
     order.executionDetails.durationMs = durationMs;
     order.executionDetails.externalReference = executionResult.externalReference || String(rawRes.data?.id || gatewayAttrs.orderid || gatewayAttrs.reference || '');
     order.executionDetails.lastError = executionResult.errorDetails;
+    order.executionDetails.failureCategory = categorizeOrderFailure(
+      executionResult.status,
+      executionResult.errorDetails,
+      executionResult.success ? 200 : executionResult.status === 'DECLINED' ? 202 : 400,
+      gatewayAttrs.result
+    );
     order.executionDetails.requestId = metaRequestId;
     order.executionDetails.gatewayAttributes = maskSensitiveObject(gatewayAttrs);
     order.executionDetails.rawResponse = maskSensitiveObject(rawRes);
@@ -423,6 +431,12 @@ export class OrderService {
     order.status = executionResult.status;
     order.executionDetails.endTime = new Date();
     order.executionDetails.lastError = executionResult.errorDetails;
+    order.executionDetails.failureCategory = categorizeOrderFailure(
+      executionResult.status,
+      executionResult.errorDetails,
+      executionResult.success ? 200 : executionResult.status === 'DECLINED' ? 202 : 400,
+      gatewayAttrs.result
+    );
     order.executionDetails.requestId = metaRequestId;
     order.executionDetails.gatewayAttributes = maskSensitiveObject(gatewayAttrs);
     order.executionDetails.rawResponse = maskSensitiveObject(rawRes);

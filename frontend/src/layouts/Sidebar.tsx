@@ -5,6 +5,7 @@ import {
   PlusCircle,
   History,
   BarChart3,
+  AlertTriangle,
   Users,
   FolderGit2,
   FileCode,
@@ -35,6 +36,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { label: 'Submit Order', path: '/submit-order', icon: PlusCircle, permission: 'orders:create' },
     { label: 'Order History', path: '/orders', icon: History, permission: 'orders:view:self' },
     { label: 'Analytics', path: '/analytics', icon: BarChart3, permission: 'analytics:view' },
+    { label: 'Failure Report', path: '/failure-analysis', icon: AlertTriangle, permission: 'analytics:view' },
   ];
 
   const adminNavItems = [

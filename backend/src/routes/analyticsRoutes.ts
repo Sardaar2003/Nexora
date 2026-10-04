@@ -6,5 +6,6 @@ const router = Router();
 
 router.use(authenticateToken);
 router.get('/dashboard', AnalyticsController.getDashboard);
+router.get('/failure-analysis', AnalyticsController.getFailureAnalysis);
 
 export default router;

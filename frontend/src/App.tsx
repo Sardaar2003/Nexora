@@ -38,6 +38,7 @@ const AnalyticsPage = lazyWithRetry(() => import('./features/analytics/Analytics
 const UserManagementPage = lazyWithRetry(() => import('./features/users/UserManagementPage').then(m => ({ default: m.UserManagementPage })));
 const GroupManagementPage = lazyWithRetry(() => import('./features/groups/GroupManagementPage').then(m => ({ default: m.GroupManagementPage })));
 const ApiLogsPage = lazyWithRetry(() => import('./features/logs/ApiLogsPage').then(m => ({ default: m.ApiLogsPage })));
+const FailureAnalysisPage = lazyWithRetry(() => import('./features/analytics/FailureAnalysisDashboard').then(m => ({ default: m.FailureAnalysisDashboard })));
 const ProfilePage = lazyWithRetry(() => import('./features/profile/ProfilePage').then(m => ({ default: m.ProfilePage })));
 
 const LoadingFallback: React.FC = () => (
@@ -139,6 +140,15 @@ export const AppContent: React.FC = () => {
           element={
             <ProtectedRoute permission="analytics:view">
               <AnalyticsPage />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/failure-analysis"
+          element={
+            <ProtectedRoute permission="analytics:view">
+              <FailureAnalysisPage />
             </ProtectedRoute>
           }
         />

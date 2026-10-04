@@ -2,12 +2,21 @@ import mongoose, { Schema, Document } from 'mongoose';
 
 export type OrderStatus = 'DRAFT' | 'SUBMITTED' | 'PROCESSING' | 'SUCCESS' | 'FAILED' | 'DECLINED' | 'VIOLATED';
 
+export type FailureCategory =
+  | 'POLICY_DUPLICATE_VIOLATION'
+  | 'GATEWAY_DECLINED'
+  | 'GATEWAY_EXECUTION_FAILURE'
+  | 'SCHEMA_VALIDATION_ERROR'
+  | 'SYSTEM_TIMEOUT_ERROR'
+  | 'AUTH_PERMISSION_DENIED';
+
 export interface IOrderExecutionDetails {
   startTime?: Date;
   endTime?: Date;
   durationMs?: number;
   attemptCount: number;
   lastError?: string;
+  failureCategory?: FailureCategory;
   externalReference?: string;
   idempotencyKey?: string;
   requestId?: string;
@@ -59,6 +68,7 @@ const OrderSchema: Schema = new Schema(
       durationMs: Number,
       attemptCount: { type: Number, default: 1 },
       lastError: String,
+      failureCategory: { type: String, index: true },
       externalReference: String,
       idempotencyKey: { type: String, index: true },
       requestId: String,
@@ -80,5 +90,6 @@ OrderSchema.index({ createdAt: -1 });
 OrderSchema.index({ orderType: 1, status: 1 });
 OrderSchema.index({ groupId: 1, createdAt: -1 });
 OrderSchema.index({ userId: 1, createdAt: -1 });
+OrderSchema.index({ 'executionDetails.failureCategory': 1, createdAt: -1 });
 
 export const Order = mongoose.model<IOrder>('Order', OrderSchema);

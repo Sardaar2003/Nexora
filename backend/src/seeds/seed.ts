@@ -15,29 +15,42 @@ async function seed() {
     await mongoose.connect(config.mongoUri);
     logger.info('Connected to MongoDB database.');
 
-    // Wipe all existing user/group/order/log collections EXCEPT PluginConfig
-    await Promise.all([
-      User.deleteMany({}),
-      Group.deleteMany({}),
-      Order.deleteMany({}),
-      ApiLog.deleteMany({}),
-      AuditLog.deleteMany({}),
-    ]);
+    const isReset = process.argv.includes('--reset') || process.argv.includes('--force');
+
+    if (isReset) {
+      logger.warn('⚠️ --reset flag specified. Purging existing database collections...');
+      await Promise.all([
+        User.deleteMany({}),
+        Group.deleteMany({}),
+        Order.deleteMany({}),
+        ApiLog.deleteMany({}),
+        AuditLog.deleteMany({}),
+      ]);
+    } else {
+      logger.info('🛡️ Safe seed mode active. Preserving existing users, groups, orders, and logs.');
+    }
 
     const salt = await bcrypt.genSalt(10);
     const adminPass = await bcrypt.hash(config.seedAdminPassword, salt);
 
-    // Create ONLY 1 Admin account: admin@nexora.com
-    const admin = await User.create({
-      firstName: 'Alexander',
-      lastName: 'Vance',
-      email: config.seedAdminEmail,
-      phone: '+1 (555) 839-2001',
-      passwordHash: adminPass,
-      role: 'ADMIN',
-      status: 'ACTIVE',
-      groupIds: [],
-    });
+    const existingAdmin = await User.findOne({ email: config.seedAdminEmail });
+    let admin;
+    if (!existingAdmin) {
+      admin = await User.create({
+        firstName: 'Alexander',
+        lastName: 'Vance',
+        email: config.seedAdminEmail,
+        phone: '+1 (555) 839-2001',
+        passwordHash: adminPass,
+        role: 'ADMIN',
+        status: 'ACTIVE',
+        groupIds: [],
+      });
+      logger.info(`Created Primary Admin Account: ${admin.email}`);
+    } else {
+      admin = existingAdmin;
+      logger.info(`Primary Admin Account already exists: ${admin.email}`);
+    }
 
     console.warn('\n==================================================');
     console.warn('💥 [DATABASE RESET & SEED COMPLETE]');
