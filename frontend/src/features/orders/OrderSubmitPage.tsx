@@ -162,6 +162,15 @@ export const OrderSubmitPage: React.FC = () => {
   const navigate = useNavigate();
 
   const [loadingOrderTypes, setLoadingOrderTypes] = useState(true);
+  const [workflowPage, setWorkflowPage] = useState(1);
+  const [workflowsPerPage, setWorkflowsPerPage] = useState(5);
+
+  const totalWorkflowPages = Math.max(1, Math.ceil(orderTypes.length / workflowsPerPage));
+  const safeWorkflowPage = Math.min(workflowPage, totalWorkflowPages);
+  const paginatedOrderTypes = orderTypes.slice(
+    (safeWorkflowPage - 1) * workflowsPerPage,
+    safeWorkflowPage * workflowsPerPage
+  );
 
   useEffect(() => {
     fetchOrderTypes();
@@ -973,11 +982,11 @@ export const OrderSubmitPage: React.FC = () => {
         </div>
       </div>
 
-      {/* STEP 1: Select Order Type */}
+      {/* STEP 1: Select Order Type (Full-Width Stacked List + Pagination) */}
       {step === 'SELECT' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <div className="space-y-4">
           {orderTypes.length === 0 && !loadingOrderTypes ? (
-            <Card className="p-8 text-center space-y-3 md:col-span-2">
+            <Card className="p-8 text-center space-y-3">
               <AlertCircle className="w-8 h-8 text-amber-500 mx-auto" />
               <h3 className="text-sm font-bold text-slate-900 dark:text-white">No Order Workflows Available</h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -988,140 +997,215 @@ export const OrderSubmitPage: React.FC = () => {
               </Button>
             </Card>
           ) : (
-            orderTypes.map((plugin) => {
-            const IconComponent = ICON_MAP[plugin.icon] || FileText;
-            const disabledCount = plugin.formSchema.filter((f: any) => f.disabled).length;
-            const activeProducts = plugin.products?.filter((p) => p.enabled) || [];
-            const fixedKeys = Object.keys(plugin.fixedFields || {});
-            const isDisabledWorkflow = plugin.enabled === false;
-            const isAch = plugin.paymentChannel === 'ACH';
+            <>
+              <div className="flex flex-col space-y-4">
+                {paginatedOrderTypes.map((plugin) => {
+                  const IconComponent = ICON_MAP[plugin.icon] || FileText;
+                  const disabledCount = plugin.formSchema.filter((f: any) => f.disabled).length;
+                  const activeProducts = plugin.products?.filter((p) => p.enabled) || [];
+                  const fixedKeys = Object.keys(plugin.fixedFields || {});
+                  const isDisabledWorkflow = plugin.enabled === false;
+                  const isAch = plugin.paymentChannel === 'ACH';
 
-            return (
-              <div
-                key={plugin.typeId}
-                onClick={() => handleSelectType(plugin)}
-                className={`bg-white dark:bg-dark-card border p-6 rounded-2xl transition-all duration-200 shadow-sm flex flex-col justify-between relative group ${
-                  isDisabledWorkflow
-                    ? 'border-slate-300 dark:border-slate-800 opacity-65 hover:opacity-90 cursor-not-allowed'
-                    : 'border-slate-200 dark:border-dark-border hover:border-brand-500 dark:hover:border-brand-500 hover:shadow-xl cursor-pointer'
-                }`}
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-2 mb-4">
+                  return (
                     <div
-                      className={`w-12 h-12 rounded-xl flex items-center justify-center transition-transform ${
-                        isAch
-                          ? 'bg-cyan-500/10 text-cyan-500'
-                          : 'bg-brand-500/10 text-brand-500'
-                      } ${!isDisabledWorkflow ? 'group-hover:scale-110' : ''}`}
+                      key={plugin.typeId}
+                      onClick={() => handleSelectType(plugin)}
+                      className={`w-full bg-white dark:bg-dark-card border p-6 rounded-2xl transition-all duration-200 shadow-sm flex flex-col justify-between relative group ${
+                        isDisabledWorkflow
+                          ? 'border-slate-300 dark:border-slate-800 opacity-65 hover:opacity-90 cursor-not-allowed'
+                          : 'border-slate-200 dark:border-dark-border hover:border-brand-500 dark:hover:border-brand-500 hover:shadow-xl cursor-pointer'
+                      }`}
                     >
-                      <IconComponent className="w-6 h-6" />
-                    </div>
+                      <div>
+                        {/* Header Row: Icon + Identity on Left, Admin Controls on Right */}
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
+                          <div className="flex items-center space-x-4 min-w-0">
+                            <div
+                              className={`w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0 transition-transform ${
+                                isAch
+                                  ? 'bg-cyan-500/10 text-cyan-500'
+                                  : 'bg-brand-500/10 text-brand-500'
+                              } ${!isDisabledWorkflow ? 'group-hover:scale-105' : ''}`}
+                            >
+                              <IconComponent className="w-6 h-6" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center flex-wrap gap-2">
+                                <span className="text-[11px] font-semibold text-brand-400 uppercase tracking-wider">
+                                  {plugin.category}
+                                </span>
+                                {plugin.supportsEnvironmentSwitch &&
+                                  (user?.role === 'ADMIN' ? (
+                                    <button
+                                      type="button"
+                                      disabled={togglingEnvId === plugin.typeId}
+                                      onClick={(e) => handleQuickToggleEnvironment(plugin, e)}
+                                      title="Click to switch between Test (staging-api.order360.io) and Live (api.order360.io)"
+                                      className={`px-2.5 py-0.5 rounded-lg text-[10px] font-mono font-bold uppercase border transition-all flex items-center space-x-1 ${
+                                        plugin.featureFlags?.environment === 'live'
+                                          ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/25'
+                                          : 'bg-amber-500/15 text-amber-400 border-amber-500/30 hover:bg-amber-500/25'
+                                      }`}
+                                    >
+                                      <FlaskConical className="w-3 h-3" />
+                                      <span>
+                                        {togglingEnvId === plugin.typeId
+                                          ? 'SWITCHING...'
+                                          : plugin.featureFlags?.environment === 'live'
+                                          ? 'LIVE API (Switch to Test)'
+                                          : 'TEST / STAGING (Switch to Live)'}
+                                      </span>
+                                    </button>
+                                  ) : (
+                                    <span
+                                      className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase border ${
+                                        plugin.featureFlags?.environment === 'live'
+                                          ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
+                                          : 'bg-amber-500/10 text-amber-400 border-amber-500/25'
+                                      }`}
+                                    >
+                                      {plugin.featureFlags?.environment === 'live' ? 'LIVE API' : 'TEST / STAGING'}
+                                    </span>
+                                  ))}
+                              </div>
+                              <h3 className="text-base font-bold text-slate-900 dark:text-white mt-0.5 group-hover:text-brand-500 transition-colors">
+                                {plugin.name}
+                              </h3>
+                            </div>
+                          </div>
 
-                    {user?.role === 'ADMIN' && (
-                      <div className="flex items-center space-x-1.5 flex-wrap justify-end">
-                        <button
-                          type="button"
-                          disabled={togglingWorkflowId === plugin.typeId}
-                          onClick={(e) => handleQuickToggleWorkflow(plugin, e)}
-                          className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition-colors flex items-center space-x-1 border ${
-                            isDisabledWorkflow
-                              ? 'bg-rose-500/10 text-rose-500 border-rose-500/25 hover:bg-emerald-500/15 hover:text-emerald-500 hover:border-emerald-500/30'
-                              : 'bg-emerald-500/10 text-emerald-500 border-emerald-500/25 hover:bg-rose-500/15 hover:text-rose-500 hover:border-rose-500/30'
-                          }`}
-                          title={isDisabledWorkflow ? 'Click to Enable this workflow' : 'Click to Disable this workflow'}
-                        >
-                          <Power className="w-3.5 h-3.5" />
-                          <span>{isDisabledWorkflow ? 'Disabled' : 'Enabled'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => handleOpenConfigModal(plugin, e)}
-                          className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-brand-500 hover:text-white transition-colors flex items-center space-x-1 shadow-2xs"
-                          title="Configure Features, Environment, Products, Fixed Fields & Form Schema (Admin Only)"
-                        >
-                          <Settings className="w-3.5 h-3.5" />
-                          <span>Settings</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
+                          {user?.role === 'ADMIN' && (
+                            <div className="flex items-center space-x-2 flex-shrink-0">
+                              <button
+                                type="button"
+                                disabled={togglingWorkflowId === plugin.typeId}
+                                onClick={(e) => handleQuickToggleWorkflow(plugin, e)}
+                                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors flex items-center space-x-1.5 border ${
+                                  isDisabledWorkflow
+                                    ? 'bg-rose-500/10 text-rose-500 border-rose-500/25 hover:bg-emerald-500/15 hover:text-emerald-500 hover:border-emerald-500/30'
+                                    : 'bg-emerald-500/10 text-emerald-500 border-emerald-500/25 hover:bg-rose-500/15 hover:text-rose-500 hover:border-rose-500/30'
+                                }`}
+                                title={isDisabledWorkflow ? 'Click to Enable this workflow' : 'Click to Disable this workflow'}
+                              >
+                                <Power className="w-3.5 h-3.5" />
+                                <span>{isDisabledWorkflow ? 'Disabled' : 'Enabled'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => handleOpenConfigModal(plugin, e)}
+                                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-brand-500 hover:text-white transition-colors flex items-center space-x-1.5 shadow-2xs"
+                                title="Configure Features, Environment, Products, Fixed Fields & Form Schema (Admin Only)"
+                              >
+                                <Settings className="w-3.5 h-3.5" />
+                                <span>Manage Form &amp; Settings</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
 
-                  <div className="flex items-center space-x-2 flex-wrap gap-y-1">
-                    <span className="text-[11px] font-semibold text-brand-400 uppercase tracking-wider">
-                      {plugin.category}
-                    </span>
-                    {plugin.supportsEnvironmentSwitch && (
-                      user?.role === 'ADMIN' ? (
-                        <button
-                          type="button"
-                          disabled={togglingEnvId === plugin.typeId}
-                          onClick={(e) => handleQuickToggleEnvironment(plugin, e)}
-                          title="Click to switch between Test (staging-api.order360.io) and Live (api.order360.io)"
-                          className={`px-2.5 py-0.5 rounded-lg text-[10px] font-mono font-bold uppercase border transition-all flex items-center space-x-1 ${
-                            plugin.featureFlags?.environment === 'live'
-                              ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/25'
-                              : 'bg-amber-500/15 text-amber-400 border-amber-500/30 hover:bg-amber-500/25'
-                          }`}
-                        >
-                          <FlaskConical className="w-3 h-3" />
-                          <span>
-                            {togglingEnvId === plugin.typeId
-                              ? 'SWITCHING...'
-                              : plugin.featureFlags?.environment === 'live'
-                              ? 'LIVE API (Switch to Test)'
-                              : 'TEST / STAGING (Switch to Live)'}
+                        <p className="text-xs text-slate-500 dark:text-dark-muted leading-relaxed">
+                          {plugin.description}
+                        </p>
+
+                        {/* Badges Row */}
+                        <div className="mt-4 flex flex-wrap items-center gap-2">
+                          <span className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 flex items-center space-x-1">
+                            <Package className="w-3.5 h-3.5" />
+                            <span>{activeProducts.length} Active Package{activeProducts.length !== 1 ? 's' : ''}</span>
                           </span>
-                        </button>
-                      ) : (
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase border ${
-                            plugin.featureFlags?.environment === 'live'
-                              ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
-                              : 'bg-amber-500/10 text-amber-400 border-amber-500/25'
-                          }`}
-                        >
-                          {plugin.featureFlags?.environment === 'live' ? 'LIVE API' : 'TEST / STAGING'}
-                        </span>
-                      )
-                    )}
-                  </div>
+                          <span className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 flex items-center space-x-1">
+                            <Lock className="w-3 h-3" />
+                            <span>{fixedKeys.length} Fixed ({fixedKeys.join(', ') || 'None'})</span>
+                          </span>
+                          {disabledCount > 0 && (
+                            <span className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500/10 text-amber-500 border border-amber-500/20">
+                              {disabledCount} field{disabledCount > 1 ? 's' : ''} hidden
+                            </span>
+                          )}
+                        </div>
+                      </div>
 
-                  <h3 className="text-base font-bold text-slate-900 dark:text-white mt-1.5 group-hover:text-brand-500 transition-colors">
-                    {plugin.name}
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-dark-muted mt-2 leading-relaxed">
-                    {plugin.description}
-                  </p>
-
-                  {/* Badges Info */}
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    <span className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 flex items-center space-x-1">
-                      <Package className="w-3.5 h-3.5" />
-                      <span>{activeProducts.length} Active Package{activeProducts.length !== 1 ? 's' : ''}</span>
-                    </span>
-                    <span className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 flex items-center space-x-1">
-                      <Lock className="w-3 h-3" />
-                      <span>{fixedKeys.length} Fixed ({fixedKeys.join(', ') || 'None'})</span>
-                    </span>
-                    {disabledCount > 0 && (
-                      <span className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500/10 text-amber-500 border border-amber-500/20">
-                        {disabledCount} field{disabledCount > 1 ? 's' : ''} hidden
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs font-semibold text-brand-500">
-                  <span>{isDisabledWorkflow ? 'Workflow Disabled (Enable in Settings)' : 'Open Submission Form'}</span>
-                  <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-                </div>
+                      <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs font-semibold text-brand-500">
+                        <span>{isDisabledWorkflow ? 'Workflow Disabled (Enable in Settings)' : 'Open Submission Form'}</span>
+                        <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-            );
-          })
-        )}
-      </div>
-    )}
+
+              {/* Workflow Pagination Footer */}
+              {orderTypes.length > 0 && (
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 px-1 text-xs text-slate-500 dark:text-slate-400">
+                  <div className="flex items-center space-x-3">
+                    <span>
+                      Showing{' '}
+                      <strong className="text-slate-900 dark:text-white">
+                        {(safeWorkflowPage - 1) * workflowsPerPage + 1}
+                      </strong>
+                      –
+                      <strong className="text-slate-900 dark:text-white">
+                        {Math.min(safeWorkflowPage * workflowsPerPage, orderTypes.length)}
+                      </strong>{' '}
+                      of <strong className="text-slate-900 dark:text-white">{orderTypes.length}</strong> execution workflow
+                      {orderTypes.length !== 1 ? 's' : ''}
+                    </span>
+                    <div className="flex items-center space-x-1.5">
+                      <span className="text-[11px]">Per page:</span>
+                      <select
+                        value={workflowsPerPage}
+                        onChange={(e) => {
+                          setWorkflowsPerPage(Number(e.target.value));
+                          setWorkflowPage(1);
+                        }}
+                        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-2 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:outline-none focus:border-brand-500"
+                      >
+                        <option value={2}>2</option>
+                        <option value={5}>5</option>
+                        <option value={10}>10</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center space-x-1.5">
+                    <button
+                      type="button"
+                      disabled={safeWorkflowPage <= 1}
+                      onClick={() => setWorkflowPage((p) => Math.max(1, p - 1))}
+                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-semibold hover:border-brand-500 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                    >
+                      Previous
+                    </button>
+                    {Array.from({ length: totalWorkflowPages }, (_, idx) => idx + 1).map((pageNum) => (
+                      <button
+                        key={pageNum}
+                        type="button"
+                        onClick={() => setWorkflowPage(pageNum)}
+                        className={`w-8 h-8 rounded-lg text-xs font-bold border transition-colors ${
+                          pageNum === safeWorkflowPage
+                            ? 'bg-brand-600 text-white border-brand-600 shadow-sm shadow-brand-500/25'
+                            : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-brand-500'
+                        }`}
+                      >
+                        {pageNum}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      disabled={safeWorkflowPage >= totalWorkflowPages}
+                      onClick={() => setWorkflowPage((p) => Math.min(totalWorkflowPages, p + 1))}
+                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-semibold hover:border-brand-500 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
 
       {/* STEP 1.5: Email Verification Gateway for Import Sale */}
       {step === 'EMAIL_VERIFY' && selectedType && (
