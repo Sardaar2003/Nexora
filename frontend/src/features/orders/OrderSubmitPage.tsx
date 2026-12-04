@@ -144,6 +144,7 @@ export const OrderSubmitPage: React.FC = () => {
   const [productsState, setProductsState] = useState<ProductCatalogItem[]>([]);
   const [savingConfig, setSavingConfig] = useState(false);
   const [togglingWorkflowId, setTogglingWorkflowId] = useState<string | null>(null);
+  const [togglingEnvId, setTogglingEnvId] = useState<string | null>(null);
 
   // Dynamic Fixate New Field State
   const [newFixedFieldName, setNewFixedFieldName] = useState<string>('');
@@ -250,6 +251,35 @@ export const OrderSubmitPage: React.FC = () => {
       });
     } finally {
       setTogglingWorkflowId(null);
+    }
+  };
+
+  const handleQuickToggleEnvironment = async (plugin: OrderTypePluginInfo, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    const nextEnv: 'test' | 'live' = plugin.featureFlags?.environment === 'live' ? 'test' : 'live';
+    setTogglingEnvId(plugin.typeId);
+    try {
+      await api.patch(`/order-types/${plugin.typeId}/fields`, {
+        featureFlags: {
+          ...(plugin.featureFlags || {}),
+          environment: nextEnv,
+        },
+      });
+      const res: any = await api.get('/order-types');
+      const updatedList: OrderTypePluginInfo[] = res.data || [];
+      setOrderTypes(updatedList);
+      if (selectedType && selectedType.typeId === plugin.typeId) {
+        const refreshed = updatedList.find((p) => p.typeId === plugin.typeId);
+        if (refreshed) setSelectedType(refreshed);
+      }
+    } catch (err: any) {
+      setNotice({
+        isOpen: true,
+        title: 'Environment Toggle Error',
+        message: err.message || 'Failed to switch gateway environment.',
+      });
+    } finally {
+      setTogglingEnvId(null);
     }
   };
 
@@ -1013,15 +1043,38 @@ export const OrderSubmitPage: React.FC = () => {
                       {plugin.category}
                     </span>
                     {plugin.supportsEnvironmentSwitch && (
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase border ${
-                          plugin.featureFlags?.environment === 'live'
-                            ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
-                            : 'bg-amber-500/10 text-amber-400 border-amber-500/25'
-                        }`}
-                      >
-                        {plugin.featureFlags?.environment === 'live' ? 'LIVE API' : 'TEST / STAGING'}
-                      </span>
+                      user?.role === 'ADMIN' ? (
+                        <button
+                          type="button"
+                          disabled={togglingEnvId === plugin.typeId}
+                          onClick={(e) => handleQuickToggleEnvironment(plugin, e)}
+                          title="Click to switch between Test (staging-api.order360.io) and Live (api.order360.io)"
+                          className={`px-2.5 py-0.5 rounded-lg text-[10px] font-mono font-bold uppercase border transition-all flex items-center space-x-1 ${
+                            plugin.featureFlags?.environment === 'live'
+                              ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/25'
+                              : 'bg-amber-500/15 text-amber-400 border-amber-500/30 hover:bg-amber-500/25'
+                          }`}
+                        >
+                          <FlaskConical className="w-3 h-3" />
+                          <span>
+                            {togglingEnvId === plugin.typeId
+                              ? 'SWITCHING...'
+                              : plugin.featureFlags?.environment === 'live'
+                              ? 'LIVE API (Switch to Test)'
+                              : 'TEST / STAGING (Switch to Live)'}
+                          </span>
+                        </button>
+                      ) : (
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase border ${
+                            plugin.featureFlags?.environment === 'live'
+                              ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
+                              : 'bg-amber-500/10 text-amber-400 border-amber-500/25'
+                          }`}
+                        >
+                          {plugin.featureFlags?.environment === 'live' ? 'LIVE API' : 'TEST / STAGING'}
+                        </span>
+                      )
                     )}
                   </div>
 
@@ -1140,6 +1193,48 @@ export const OrderSubmitPage: React.FC = () => {
       {/* STEP 2: Form Input */}
       {step === 'FORM' && selectedType && (
         <Card title={selectedType.name} subtitle={selectedType.description}>
+          {selectedType.supportsEnvironmentSwitch && (
+            <div
+              className={`mb-5 p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs ${
+                selectedType.featureFlags?.environment === 'live'
+                  ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300'
+                  : 'bg-amber-500/10 border-amber-500/25 text-amber-300'
+              }`}
+            >
+              <div className="flex items-center space-x-2.5">
+                <FlaskConical className="w-4 h-4 flex-shrink-0" />
+                <div>
+                  <span className="font-bold uppercase tracking-wider">
+                    {selectedType.featureFlags?.environment === 'live'
+                      ? 'LIVE PRODUCTION MODE'
+                      : 'TEST / STAGING MODE'}
+                  </span>
+                  <span className="ml-2 font-mono text-[11px] opacity-90">
+                    ({selectedType.gatewayHost})
+                  </span>
+                </div>
+              </div>
+              {user?.role === 'ADMIN' && (
+                <button
+                  type="button"
+                  disabled={togglingEnvId === selectedType.typeId}
+                  onClick={() => handleQuickToggleEnvironment(selectedType)}
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition-colors self-start sm:self-auto ${
+                    selectedType.featureFlags?.environment === 'live'
+                      ? 'bg-amber-500/20 text-amber-300 border-amber-500/35 hover:bg-amber-500/30'
+                      : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/30'
+                  }`}
+                >
+                  {togglingEnvId === selectedType.typeId
+                    ? 'Switching...'
+                    : selectedType.featureFlags?.environment === 'live'
+                    ? 'Switch to Test / Staging'
+                    : 'Switch to Live Production'}
+                </button>
+              )}
+            </div>
+          )}
+
           {submitError && (
             <div className="mb-6 p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs flex items-center space-x-2">
               <AlertCircle className="w-4 h-4 flex-shrink-0" />
