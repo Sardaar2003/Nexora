@@ -92,8 +92,15 @@ describe('NEXORA Order Plugin Architecture — Credit Card & ACH (Order360 v2.2)
       UNKNOWN_EXTRA: 'MUST_NOT_PASS',
     };
 
-    it('validates a valid Order360 v2.2 ACH payload', () => {
+    it('validates a valid Order360 v2.2 ACH payload and matches Account Sheet defaults', () => {
       const runtime = resolvePluginRuntimeConfig(achPlugin, null);
+      expect(runtime.fixedFields).toMatchObject({
+        SOURCEID: 'GGS',
+        COMPANYID: '233',
+        PAYMETHOD: 'CH',
+        ORDERSOURCE: 'API',
+      });
+      expect(runtime.products.map((p) => p.prodId)).toEqual(['PROT1990', 'HLTH2490']);
       const res = achPlugin.validate(validAchPayload, runtime);
       expect(res.valid).toBe(true);
     });

@@ -191,11 +191,20 @@ export const OrderSubmitPage: React.FC = () => {
 
     setSelectedProductId(useCatalog && defaultProd ? defaultProd.id : '');
 
+    const canonicalAgentName = user
+      ? `${user.firstName || ''} ${user.lastName || ''}`.trim().slice(0, 30)
+      : '';
+
     const initialData: Record<string, any> = {
       TRACKINGID: uniqueUUID,
       BILLCOUNTRY: 'US',
-      ...(plugin.usesPromoId ? { ORDERSOURCE: 'API' } : {}),
-      ...(plugin.paymentChannel === 'ACH' ? { PAYMETHOD: 'CH' } : {}),
+      ORDERSOURCE: 'API',
+      ...(plugin.paymentChannel === 'ACH'
+        ? {
+            PAYMETHOD: 'CH',
+            ...(canonicalAgentName ? { SALESID: canonicalAgentName } : {}),
+          }
+        : {}),
       ...(useCatalog && defaultProd
         ? {
             PRODID: defaultProd.prodId,
@@ -1514,10 +1523,18 @@ export const OrderSubmitPage: React.FC = () => {
               </div>
             )}
             {resultOrder.executionDetails?.nextBillDate && (
-              <div className="flex justify-between items-center">
-                <span className="text-slate-500">First / Next Bill (PT):</span>
-                <span className="font-mono text-emerald-400 font-bold">{resultOrder.executionDetails.nextBillDate}</span>
-              </div>
+              <>
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-500">Charged Today:</span>
+                  <span className="font-mono text-slate-900 dark:text-white font-bold">
+                    ${Number(resultOrder.amount ?? 0).toFixed(2)}
+                  </span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-500">First / Next Bill (PT):</span>
+                  <span className="font-mono text-emerald-400 font-bold">{resultOrder.executionDetails.nextBillDate}</span>
+                </div>
+              </>
             )}
             {resultOrder.executionDetails?.duplicateOrderId && (
               <div className="flex justify-between items-center">

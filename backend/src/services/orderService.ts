@@ -93,8 +93,21 @@ export class OrderService {
       }
     }
 
+    // Auto-populate Level 2 SALESID with canonical logged-in agent name on ACH orders when enabled & blank
+    const enrichedPayload = { ...payload };
+    if (
+      plugin.paymentChannel === 'ACH' &&
+      !runtimeConfig.disabledFields.includes('SALESID') &&
+      (!enrichedPayload.SALESID || !String(enrichedPayload.SALESID).trim())
+    ) {
+      const canonicalAgent = `${user.firstName || ''} ${user.lastName || ''}`.trim().slice(0, 30);
+      if (canonicalAgent) {
+        enrichedPayload.SALESID = canonicalAgent;
+      }
+    }
+
     // 2. Validate Payload via Plugin Schema Contract (respecting live Admin feature flags)
-    const validation = plugin.validate(payload, runtimeConfig);
+    const validation = plugin.validate(enrichedPayload, runtimeConfig);
     if (!validation.valid) {
       throw new AppError(
         'Order validation failed. Please check payload input.',
@@ -105,7 +118,7 @@ export class OrderService {
     }
 
     // 3. Transform & Sanitize Payload
-    const transformedPayload = plugin.transform(payload, runtimeConfig);
+    const transformedPayload = plugin.transform(enrichedPayload, runtimeConfig);
     const maskedPayload = maskSensitiveObject(transformedPayload);
     const userGroupId = user.groupIds && user.groupIds.length > 0 ? user.groupIds[0] : undefined;
 
