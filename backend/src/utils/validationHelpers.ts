@@ -171,3 +171,47 @@ export function normalizeCardExp(input?: string): string {
 
   return digits;
 }
+
+/**
+ * Normalize US phone into a clean 10-digit string (for Order360 v2.2 HOMEPHONE).
+ * Accepts either a single 10/11-digit HOMEPHONE or split 3-digit HOMEAREA + 7-digit HOMEPHONE.
+ */
+export function normalizePhone10Digit(rawArea?: string, rawPhone?: string): string {
+  let areaDigits = String(rawArea || '').replace(/\D/g, '');
+  let phoneDigits = String(rawPhone || '').replace(/\D/g, '');
+
+  if (phoneDigits.length === 11 && phoneDigits.startsWith('1')) {
+    phoneDigits = phoneDigits.slice(1);
+  }
+  if (areaDigits.length === 11 && areaDigits.startsWith('1')) {
+    areaDigits = areaDigits.slice(1);
+  }
+
+  if (phoneDigits.length === 10) {
+    return phoneDigits;
+  }
+  if (areaDigits.length === 10 && !phoneDigits) {
+    return areaDigits;
+  }
+  if (areaDigits.length === 3 && phoneDigits.length === 7) {
+    return `${areaDigits}${phoneDigits}`;
+  }
+  return `${areaDigits}${phoneDigits}`;
+}
+
+/**
+ * Safely truncate non-payment text fields to their API max length.
+ * Never use on ROUTENUM, ACCTNUM, CREDNUM, CREDEXP, or CVV2.
+ */
+export function truncateField(value: string, maxLen: number): string {
+  const trimmed = String(value || '').trim();
+  if (trimmed.length <= maxLen) return trimmed;
+  return trimmed.slice(0, maxLen).trim();
+}
+
+/**
+ * Backstop scrubber per Order360 v2.2 guide: never log raw card or bank account digit runs.
+ */
+export function scrubPaymentDigits(text: string): string {
+  return String(text || '').replace(/\d(?:[ -]?\d){8,}/g, '***');
+}

@@ -49,6 +49,12 @@ export interface Order {
     externalReference?: string;
     idempotencyKey?: string;
     requestId?: string;
+    httpStatus?: number;
+    outcome?: 'created' | 'duplicate' | 'refused' | 'unknown';
+    doNotResend?: boolean;
+    duplicateOrderId?: string;
+    nextBillDate?: string;
+    gatewayEnvironment?: 'test' | 'live';
     gatewayAttributes?: Record<string, any>;
     rawResponse?: Record<string, any>;
   };
@@ -65,8 +71,19 @@ export interface ProductCatalogItem {
   id: string;
   name: string;
   prodId: string;
-  promoId: string;
+  promoId?: string;
+  companyId?: string;
   enabled: boolean;
+}
+
+export interface PluginFeatureFlags {
+  environment?: 'test' | 'live';
+  emailVerificationGate?: boolean;
+  productCatalogSelector?: boolean;
+  duplicatePolicyGuard?: boolean;
+  strictChecksumValidation?: boolean;
+  blockAmbiguousRetry?: boolean;
+  autoTruncateTextFields?: boolean;
 }
 
 export interface OrderTypePluginInfo {
@@ -76,6 +93,12 @@ export interface OrderTypePluginInfo {
   description: string;
   icon: string;
   requiresApproval: boolean;
+  paymentChannel?: 'CARD' | 'ACH';
+  gatewayHost?: string;
+  supportsEnvironmentSwitch?: boolean;
+  usesPromoId?: boolean;
+  enabled: boolean;
+  featureFlags: PluginFeatureFlags;
   fixedFields?: Record<string, string>;
   disabledOptions?: Record<string, string[]>;
   products?: ProductCatalogItem[];
@@ -90,6 +113,8 @@ export interface OrderTypePluginInfo {
     options?: Array<{ label: string; value: string }>;
     masked?: boolean;
     helpText?: string;
+    maxLength?: number;
+    section?: 'customer' | 'billing' | 'shipping' | 'payment' | 'tracking';
   }>;
 }
 

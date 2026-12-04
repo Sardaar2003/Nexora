@@ -8,7 +8,7 @@ import { Order } from '../../types';
 import { formatDate } from '../../utils/formatters';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../utils/api';
-import { RefreshCw, Trash2 } from 'lucide-react';
+import { RefreshCw, Trash2, AlertTriangle } from 'lucide-react';
 
 interface OrderDetailModalProps {
   orderId: string | null;
@@ -134,6 +134,55 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ orderId, onC
               </div>
             </div>
 
+            {/* Order360 v2.2 Metadata Summary (Next Bill, Environment, Duplicate Ref) */}
+            {(order.executionDetails?.nextBillDate ||
+              order.executionDetails?.gatewayEnvironment ||
+              order.executionDetails?.duplicateOrderId) && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs">
+                {order.executionDetails?.gatewayEnvironment && (
+                  <div>
+                    <span className="text-slate-500 block">Gateway Env:</span>
+                    <span className="font-mono font-bold uppercase text-cyan-500 mt-0.5 block">
+                      {order.executionDetails.gatewayEnvironment}
+                    </span>
+                  </div>
+                )}
+                {order.executionDetails?.nextBillDate && (
+                  <div>
+                    <span className="text-slate-500 block">First / Next Bill (PT):</span>
+                    <span className="font-mono font-bold text-emerald-500 mt-0.5 block">
+                      {order.executionDetails.nextBillDate}
+                    </span>
+                  </div>
+                )}
+                {order.executionDetails?.duplicateOrderId && (
+                  <div>
+                    <span className="text-slate-500 block">Existing Duplicate Order:</span>
+                    <span className="font-mono font-bold text-amber-500 mt-0.5 block">
+                      #{order.executionDetails.duplicateOrderId}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Order360 v2.2 Ambiguous 502 / [Q1IS Do-Not-Resend Warning */}
+            {order.executionDetails?.doNotResend && (
+              <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs flex items-start space-x-3">
+                <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5 text-amber-400" />
+                <div className="space-y-1">
+                  <div className="font-bold text-amber-300">
+                    Do Not Resend — Ambiguous or Duplicate Gateway Outcome
+                  </div>
+                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                    {order.executionDetails.outcome === 'duplicate'
+                      ? `An active order already exists (${order.executionDetails.duplicateOrderId || 'duplicate detected'}). Resending is blocked.`
+                      : `The upstream gateway returned an ambiguous outcome (HTTP ${order.executionDetails.httpStatus || '502/Timeout'}). Do not resend or double-bill. Contact support@order360.io with RequestId [${order.executionDetails.requestId || 'N/A'}] and TRACKINGID [${order.payload?.TRACKINGID || 'N/A'}].`}
+                  </p>
+                </div>
+              </div>
+            )}
+
             {/* Submitted Payload Section */}
             <div>
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
@@ -183,11 +232,13 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ orderId, onC
             {/* Actions */}
             <div className="flex items-center justify-between pt-4 border-t border-slate-200 dark:border-slate-800">
               <div className="flex items-center space-x-2">
-                {hasPermission('orders:retry') && (order.status === 'FAILED' || order.status === 'DECLINED') && (
-                  <Button onClick={handleRetry} loading={retrying} icon={RefreshCw} variant="danger">
-                    Retry Order Execution
-                  </Button>
-                )}
+                {hasPermission('orders:retry') &&
+                  (order.status === 'FAILED' || order.status === 'DECLINED') &&
+                  !order.executionDetails?.doNotResend && (
+                    <Button onClick={handleRetry} loading={retrying} icon={RefreshCw} variant="danger">
+                      Retry Order Execution
+                    </Button>
+                  )}
                 {hasPermission('orders:manage') && (
                   <Button onClick={handleDeleteOrder} loading={deleting} icon={Trash2} variant="ghost" className="text-rose-500 hover:bg-rose-500/10">
                     Delete Order Record

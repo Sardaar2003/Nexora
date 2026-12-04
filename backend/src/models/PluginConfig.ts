@@ -4,12 +4,25 @@ export interface IProductItem {
   id: string;
   name: string;
   prodId: string;
-  promoId: string;
+  promoId?: string;
+  companyId?: string;
   enabled: boolean;
+}
+
+export interface IPluginFeatureFlags {
+  environment?: 'test' | 'live';
+  emailVerificationGate?: boolean;
+  productCatalogSelector?: boolean;
+  duplicatePolicyGuard?: boolean;
+  strictChecksumValidation?: boolean;
+  blockAmbiguousRetry?: boolean;
+  autoTruncateTextFields?: boolean;
 }
 
 export interface IPluginConfig extends Document {
   typeId: string;
+  enabled: boolean;
+  featureFlags: IPluginFeatureFlags;
   disabledFields: string[];
   fixedFields: Record<string, string>;
   disabledOptions: Record<string, string[]>;
@@ -24,7 +37,8 @@ const ProductItemSchema = new Schema(
     id: { type: String, required: true },
     name: { type: String, required: true },
     prodId: { type: String, required: true },
-    promoId: { type: String, required: true },
+    promoId: { type: String, required: false, default: '' },
+    companyId: { type: String, required: false },
     enabled: { type: Boolean, default: true },
   },
   { _id: false }
@@ -33,15 +47,14 @@ const ProductItemSchema = new Schema(
 const PluginConfigSchema: Schema = new Schema(
   {
     typeId: { type: String, required: true, unique: true, index: true },
+    enabled: { type: Boolean, default: true },
+    featureFlags: { type: Schema.Types.Mixed, default: {} },
     disabledFields: [{ type: String }],
-    fixedFields: { type: Schema.Types.Mixed, default: { SOURCEID: 'GGS', COMPANYID: '233' } },
+    fixedFields: { type: Schema.Types.Mixed, default: {} },
     disabledOptions: { type: Schema.Types.Mixed, default: {} },
     products: {
       type: [ProductItemSchema],
-      default: [
-        { id: 'prod-1', name: 'Doc Wellness', prodId: 'HLTH', promoId: 'HLTH790', enabled: true },
-        { id: 'prod-2', name: 'NoIdTheft', prodId: 'PROT', promoId: 'PROT995', enabled: true },
-      ],
+      default: [],
     },
     updatedBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },

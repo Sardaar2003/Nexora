@@ -34,6 +34,10 @@ import {
   XCircle,
   Info,
   Globe,
+  CreditCard,
+  Power,
+  Sliders,
+  FlaskConical,
 } from 'lucide-react';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
@@ -42,11 +46,11 @@ import { Input } from '../../components/ui/Input';
 import { CustomSelect } from '../../components/ui/CustomSelect';
 import { Modal } from '../../components/ui/Modal';
 import { NoticeModal } from '../../components/ui/NoticeModal';
-import { OrderTypePluginInfo, ProductCatalogItem } from '../../types';
+import { OrderTypePluginInfo, PluginFeatureFlags, ProductCatalogItem } from '../../types';
 import { api } from '../../utils/api';
 import { useAuth } from '../../context/AuthContext';
 import { useLoading } from '../../context/LoadingContext';
-import { NeverBounceEmailTester, NeverBounceResult } from '../../components/ui/NeverBounceEmailTester';
+import { NeverBounceEmailTester } from '../../components/ui/NeverBounceEmailTester';
 
 const ICON_MAP: Record<string, any> = {
   Landmark,
@@ -54,6 +58,7 @@ const ICON_MAP: Record<string, any> = {
   AlertTriangle,
   FileText,
   ShoppingCart,
+  CreditCard,
 };
 
 function isValidLuhnClient(cardNumber: string): boolean {
@@ -128,6 +133,8 @@ export const OrderSubmitPage: React.FC = () => {
   // Admin Customization Modal State
   const [showConfigModal, setShowConfigModal] = useState(false);
   const [configPlugin, setConfigPlugin] = useState<OrderTypePluginInfo | null>(null);
+  const [workflowEnabledState, setWorkflowEnabledState] = useState<boolean>(true);
+  const [featureFlagsState, setFeatureFlagsState] = useState<PluginFeatureFlags>({});
   const [disabledFieldList, setDisabledFieldList] = useState<string[]>([]);
   const [fixedFieldsState, setFixedFieldsState] = useState<Record<string, string>>({
     SOURCEID: 'GGS',
@@ -136,6 +143,7 @@ export const OrderSubmitPage: React.FC = () => {
   const [disabledOptionsState, setDisabledOptionsState] = useState<Record<string, string[]>>({});
   const [productsState, setProductsState] = useState<ProductCatalogItem[]>([]);
   const [savingConfig, setSavingConfig] = useState(false);
+  const [togglingWorkflowId, setTogglingWorkflowId] = useState<string | null>(null);
 
   // Dynamic Fixate New Field State
   const [newFixedFieldName, setNewFixedFieldName] = useState<string>('');
@@ -143,11 +151,11 @@ export const OrderSubmitPage: React.FC = () => {
 
   // Product Editing State
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
-  const [editProductDraft, setEditProductDraft] = useState({ name: '', prodId: '', promoId: '' });
+  const [editProductDraft, setEditProductDraft] = useState({ name: '', prodId: '', promoId: '', companyId: '' });
 
   // New Product Draft State for Admin
-  const [newProduct, setNewProduct] = useState({ name: '', prodId: '', promoId: '' });
-  const [adminTab, setAdminTab] = useState<'PRODUCTS' | 'FIXED' | 'OPTIONS' | 'FIELDS'>('PRODUCTS');
+  const [newProduct, setNewProduct] = useState({ name: '', prodId: '', promoId: '', companyId: '' });
+  const [adminTab, setAdminTab] = useState<'CONTROLS' | 'PRODUCTS' | 'FIXED' | 'OPTIONS' | 'FIELDS'>('CONTROLS');
   const [selectedOptionFieldName, setSelectedOptionFieldName] = useState<string>('PAYMETHOD');
 
   const navigate = useNavigate();
@@ -174,42 +182,74 @@ export const OrderSubmitPage: React.FC = () => {
   };
 
   const initFormForPlugin = (plugin: OrderTypePluginInfo) => {
-    if (plugin.typeId === 'TYPE_IMPORT_SALE') {
-      const uniqueUUID = crypto.randomUUID();
-      const fixedMap = plugin.fixedFields || { SOURCEID: 'GGS', COMPANYID: '233' };
+    const uniqueUUID = crypto.randomUUID();
+    const fixedMap = plugin.fixedFields || {};
+    const enabledProds = plugin.products?.filter((p) => p.enabled) || [];
+    const defaultProd = enabledProds.length > 0 ? enabledProds[0] : null;
+    const useCatalog = plugin.featureFlags?.productCatalogSelector !== false && Boolean(defaultProd);
 
-      const enabledProds = plugin.products?.filter((p) => p.enabled) || [];
-      const defaultProd = enabledProds.length > 0 ? enabledProds[0] : null;
+    setSelectedProductId(useCatalog && defaultProd ? defaultProd.id : '');
 
-      setSelectedProductId(defaultProd ? defaultProd.id : '');
+    const initialData: Record<string, any> = {
+      TRACKINGID: uniqueUUID,
+      BILLCOUNTRY: 'US',
+      ...(plugin.usesPromoId ? { ORDERSOURCE: 'API' } : {}),
+      ...(plugin.paymentChannel === 'ACH' ? { PAYMETHOD: 'CH' } : {}),
+      ...(useCatalog && defaultProd
+        ? {
+            PRODID: defaultProd.prodId,
+            ...(plugin.usesPromoId && defaultProd.promoId ? { PROMOID: defaultProd.promoId } : {}),
+            ...(!plugin.usesPromoId && defaultProd.companyId ? { COMPANYID: defaultProd.companyId } : {}),
+          }
+        : {}),
+      ...fixedMap,
+    };
 
-      setFormData({
-        TRACKINGID: uniqueUUID,
-        PRODID: defaultProd ? defaultProd.prodId : 'HLTH',
-        PROMOID: defaultProd ? defaultProd.promoId : 'HLTH790',
-        BILLCOUNTRY: 'US',
-        ORDERSOURCE: 'API',
-        ...fixedMap,
-      });
-    } else {
-      setFormData(plugin.fixedFields || {});
-    }
-
+    setFormData(initialData);
     setCustomerReference(`REF-${Date.now().toString().slice(-6)}`);
     setErrors({});
     setSubmitError(null);
   };
 
   const handleSelectType = (plugin: OrderTypePluginInfo) => {
+    if (!plugin.enabled) {
+      setNotice({
+        isOpen: true,
+        title: 'Workflow Disabled',
+        message: `"${plugin.name}" is currently disabled. Enable it using the workflow toggle or Manage Settings before submitting orders.`,
+      });
+      return;
+    }
+
     setSelectedType(plugin);
     initFormForPlugin(plugin);
-    if (plugin.typeId === 'TYPE_IMPORT_SALE') {
+    if (plugin.featureFlags?.emailVerificationGate !== false) {
       setVerifyEmailVal('');
       setIsEmailValidated(false);
       setEmailValidationMessage(null);
       setStep('EMAIL_VERIFY');
     } else {
+      setIsEmailValidated(false);
       setStep('FORM');
+    }
+  };
+
+  const handleQuickToggleWorkflow = async (plugin: OrderTypePluginInfo, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setTogglingWorkflowId(plugin.typeId);
+    try {
+      await api.patch(`/order-types/${plugin.typeId}/fields`, {
+        enabled: !plugin.enabled,
+      });
+      await fetchOrderTypes();
+    } catch (err: any) {
+      setNotice({
+        isOpen: true,
+        title: 'Workflow Toggle Error',
+        message: err.message || 'Failed to update workflow status.',
+      });
+    } finally {
+      setTogglingWorkflowId(null);
     }
   };
 
@@ -221,11 +261,14 @@ export const OrderSubmitPage: React.FC = () => {
   const handleProductSelect = (productId: string) => {
     setSelectedProductId(productId);
     const prod = selectedType?.products?.find((p) => p.id === productId);
-    if (prod) {
+    if (prod && selectedType) {
       setFormData((prev) => ({
         ...prev,
         PRODID: prod.prodId,
-        PROMOID: prod.promoId,
+        ...(selectedType.usesPromoId && prod.promoId ? { PROMOID: prod.promoId } : {}),
+        ...(!selectedType.usesPromoId && prod.companyId && !(selectedType.fixedFields && 'COMPANYID' in selectedType.fixedFields)
+          ? { COMPANYID: prod.companyId }
+          : {}),
       }));
     }
   };
@@ -342,12 +385,32 @@ export const OrderSubmitPage: React.FC = () => {
       return `${fieldDef.label} is required.`;
     }
 
+    const isAchPlugin = selectedType?.paymentChannel === 'ACH';
+    const strictChecksum = selectedType?.featureFlags?.strictChecksumValidation !== false;
+    const paymethod = String(currentFormData.PAYMETHOD || formData.PAYMETHOD || (isAchPlugin ? 'CH' : '')).toUpperCase().trim();
+
+    // Conditional payment requirements when active PAYMETHOD matches
+    if (paymethod === 'CH' && (name === 'ROUTENUM' || name === 'ACCTNUM') && !valStr) {
+      return `${fieldDef?.label || name} is required for ACH Checking payments.`;
+    }
+    if (['VS', 'MC', 'DS', 'AX'].includes(paymethod) && (name === 'CREDNUM' || name === 'CREDEXP' || name === 'CVV2') && !valStr) {
+      return `${fieldDef?.label || name} is required for Credit Card payments.`;
+    }
+
     if (!valStr && name !== 'BILLINGNAME') return null;
 
     if (name === 'EMAIL') {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(valStr)) {
         return 'Invalid email address format (e.g. user@example.com).';
       }
+    }
+
+    if (name === 'PRODID' && isAchPlugin && valStr.length > 8) {
+      return 'Order360 Promotion Code (PRODID) cannot exceed 8 characters.';
+    }
+
+    if (name === 'ORDERSOURCE' && isAchPlugin && !/^[A-Za-z0-9_-]{1,16}$/.test(valStr)) {
+      return 'ORDERSOURCE allows letters, digits, _ and - only (max 16 chars).';
     }
 
     if (name === 'BILLSTATE') {
@@ -379,48 +442,57 @@ export const OrderSubmitPage: React.FC = () => {
 
     if (name === 'HOMEPHONE') {
       const digitsOnly = valStr.replace(/\D/g, '');
-      if (digitsOnly.length !== 7 && digitsOnly.length !== 10 && !(digitsOnly.length === 11 && digitsOnly.startsWith('1'))) {
+      const homeAreaEnabled = !selectedType?.formSchema.find((f) => f.name === 'HOMEAREA')?.disabled;
+      if (isAchPlugin && !homeAreaEnabled) {
+        if (digitsOnly.length !== 10 && !(digitsOnly.length === 11 && digitsOnly.startsWith('1'))) {
+          return 'Phone number must be 10 numeric digits (e.g. 5125550100).';
+        }
+      } else if (digitsOnly.length !== 7 && digitsOnly.length !== 10 && !(digitsOnly.length === 11 && digitsOnly.startsWith('1'))) {
         return 'Phone number must be 7 numeric digits (or 10 digits including area code).';
       }
     }
 
-    if (selectedType?.typeId === 'TYPE_IMPORT_SALE') {
-      const paymethod = currentFormData.PAYMETHOD || formData.PAYMETHOD;
-
-      if (name === 'CREDNUM' && ['VS', 'MC', 'DS', 'AX'].includes(paymethod)) {
-        const cardDigits = valStr.replace(/\D/g, '');
-        if (!isValidLuhnClient(cardDigits)) {
-          return 'Invalid Credit Card Number. Failed Luhn checksum algorithm validation.';
-        }
+    if (name === 'CREDNUM' && ['VS', 'MC', 'DS', 'AX'].includes(paymethod)) {
+      const cardDigits = valStr.replace(/\D/g, '');
+      if (isAchPlugin && cardDigits.length > 16) {
+        return 'Card number cannot exceed 16 digits (never shorten).';
+      }
+      if (strictChecksum && !isValidLuhnClient(cardDigits)) {
+        return 'Invalid Credit Card Number. Failed Luhn checksum algorithm validation.';
+      }
+      if (strictChecksum) {
         const detected = detectCardBrandClient(cardDigits);
         if (detected !== 'UNKNOWN' && detected !== paymethod) {
           return `Card prefix matches ${detected}, but selected Payment Method is ${paymethod}. Please align Payment Method with card type.`;
         }
       }
+    }
 
-      if (name === 'CREDEXP' && ['VS', 'MC', 'DS', 'AX'].includes(paymethod)) {
-        const normExp = normalizeCardExpClient(valStr);
-        if (!/^(0[1-9]|1[0-2])\d{2}$/.test(normExp)) {
-          return 'Expiration date must be 4 digits (MMYY) with a valid month (01-12) or MM/YY format.';
-        }
+    if (name === 'CREDEXP' && ['VS', 'MC', 'DS', 'AX'].includes(paymethod)) {
+      const normExp = normalizeCardExpClient(valStr);
+      if (!/^(0[1-9]|1[0-2])\d{2}$/.test(normExp)) {
+        return 'Expiration date must be 4 digits (MMYY) with a valid month (01-12) or MM/YY format.';
       }
+    }
 
-      if (name === 'CVV2' && ['VS', 'MC', 'DS', 'AX'].includes(paymethod)) {
-        if (!/^\d{3,4}$/.test(valStr)) {
-          return 'CVV security code must be 3 or 4 numeric digits.';
-        }
+    if (name === 'CVV2' && ['VS', 'MC', 'DS', 'AX'].includes(paymethod)) {
+      if (!/^\d{3,4}$/.test(valStr)) {
+        return 'CVV security code must be 3 or 4 numeric digits.';
       }
+    }
 
-      if (name === 'ROUTENUM' && paymethod === 'CH') {
-        if (!isValidABARoutingClient(valStr)) {
-          return 'Invalid Routing Number. Failed Federal Reserve 9-digit checksum.';
-        }
+    if (name === 'ROUTENUM' && paymethod === 'CH') {
+      if (!/^\d{9}$/.test(valStr)) {
+        return 'Bank routing number must be exactly 9 numeric digits (never shorten).';
       }
+      if (strictChecksum && !isValidABARoutingClient(valStr)) {
+        return 'Invalid Routing Number. Failed Federal Reserve 9-digit ABA checksum.';
+      }
+    }
 
-      if (name === 'ACCTNUM' && paymethod === 'CH') {
-        if (!/^\d{4,17}$/.test(valStr)) {
-          return 'Bank account number must be between 4 and 17 numeric digits.';
-        }
+    if (name === 'ACCTNUM' && paymethod === 'CH') {
+      if (!/^\d{4,17}$/.test(valStr)) {
+        return 'Bank account number must be 4 to 17 numeric digits only (never shorten).';
       }
     }
 
@@ -443,11 +515,16 @@ export const OrderSubmitPage: React.FC = () => {
         updated.BILLINGNAME = `${fn} ${ln}`.trim();
       }
 
-      // Auto-split phone numbers if a 10-digit phone number is entered or autofilled
-      if (name === 'HOMEPHONE' || name === 'HOMEAREA') {
+      // Auto-split phone numbers ONLY when HOMEAREA is active; for Order360 10-digit HOMEPHONE keep 10 digits clean
+      const homeAreaEnabled = !selectedType?.formSchema.find((f) => f.name === 'HOMEAREA')?.disabled;
+      if ((name === 'HOMEPHONE' || name === 'HOMEAREA') && homeAreaEnabled) {
         const phone = normalizePhoneClient(updated.HOMEAREA, updated.HOMEPHONE);
         if (phone.homeArea) updated.HOMEAREA = phone.homeArea;
         if (phone.homePhone) updated.HOMEPHONE = phone.homePhone;
+      } else if (name === 'HOMEPHONE' && !homeAreaEnabled) {
+        let digits = String(value || '').replace(/\D/g, '');
+        if (digits.length === 11 && digits.startsWith('1')) digits = digits.slice(1);
+        updated.HOMEPHONE = digits.slice(0, 10);
       }
 
       // Auto-normalize CREDEXP if slash/dash format or >= 5 chars
@@ -475,7 +552,8 @@ export const OrderSubmitPage: React.FC = () => {
     if (name === 'TRACKINGID' || isFixedField || ['PRODID', 'PROMOID'].includes(name)) return;
 
     // Apply normalization on blur for Phone, Card Expiration, State and Country
-    if (name === 'HOMEPHONE' || name === 'HOMEAREA') {
+    const homeAreaEnabled = !selectedType?.formSchema.find((f) => f.name === 'HOMEAREA')?.disabled;
+    if ((name === 'HOMEPHONE' || name === 'HOMEAREA') && homeAreaEnabled) {
       setFormData((prev) => {
         const phone = normalizePhoneClient(prev.HOMEAREA, prev.HOMEPHONE);
         return {
@@ -512,12 +590,21 @@ export const OrderSubmitPage: React.FC = () => {
     });
   };
 
+  const isFieldHiddenByPaymentMethod = (fieldName: string, currentPaymethod: string) => {
+    const pm = String(currentPaymethod || '').toUpperCase().trim();
+    if (pm === 'CH' && ['CREDNUM', 'CREDEXP', 'CVV2'].includes(fieldName)) return true;
+    if (['VS', 'MC', 'DS', 'AX'].includes(pm) && ['ROUTENUM', 'ACCTNUM'].includes(fieldName)) return true;
+    return false;
+  };
+
   const validateForm = () => {
     if (!selectedType) return false;
     const newErrors: Record<string, string> = {};
+    const activePaymethod = formData.PAYMETHOD || (selectedType.paymentChannel === 'ACH' ? 'CH' : '');
 
     selectedType.formSchema.forEach((field: any) => {
       if (field.disabled) return;
+      if (isFieldHiddenByPaymentMethod(field.name, activePaymethod)) return;
       const isFixedByAdmin = selectedType.fixedFields && field.name in selectedType.fixedFields;
       if (isFixedByAdmin || field.name === 'TRACKINGID') return;
 
@@ -530,7 +617,7 @@ export const OrderSubmitPage: React.FC = () => {
 
     setErrors(newErrors);
     if (Object.keys(newErrors).length > 0) {
-      setSubmitError('⚠️ Autofill & Validation Warning: One or more fields do not meet validation requirements. Please fix the highlighted errors.');
+      setSubmitError('⚠️ Validation Warning: One or more fields do not meet validation requirements. Please fix the highlighted errors.');
       return false;
     }
     setSubmitError(null);
@@ -565,14 +652,19 @@ export const OrderSubmitPage: React.FC = () => {
     const idempotencyKey = `IDEM-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
 
     try {
-      addStreamLog(`Initializing payload parameters for ${selectedType.name}...`, 'info');
+      const gatewayHostLabel = selectedType.gatewayHost || 'api.boilfrog.com';
+      const envTag = selectedType.supportsEnvironmentSwitch
+        ? ` [${(selectedType.featureFlags?.environment || 'test').toUpperCase()}]`
+        : '';
+
+      addStreamLog(`Initializing payload parameters for ${selectedType.name}${envTag}...`, 'info');
+      await new Promise((r) => setTimeout(r, 300));
+
+      addStreamLog(`Validating schema rules, checksums & PII masking...`, 'shield');
       await new Promise((r) => setTimeout(r, 350));
 
-      addStreamLog(`Validating client-side checksums & sensitive masking rules...`, 'shield');
+      addStreamLog(`Connecting to upstream gateway (https://${gatewayHostLabel}/oms/xml-proxy/importSale)...`, 'gateway');
       await new Promise((r) => setTimeout(r, 400));
-
-      addStreamLog(`Connecting to upstream API gateway (https://api.boilfrog.com/oms/xml-proxy/importSale)...`, 'gateway');
-      await new Promise((r) => setTimeout(r, 450));
 
       const res: any = await api.post(
         '/orders',
@@ -589,18 +681,20 @@ export const OrderSubmitPage: React.FC = () => {
       );
 
       const orderData = res.data;
-      const gatewayReqId = orderData.executionDetails?.requestId || 'req-boilfrog-proxy';
+      const gatewayReqId = orderData.executionDetails?.requestId || 'req-gateway';
       const gatewayStatus = orderData.status;
 
       addStreamLog(`Response received from upstream gateway! [RequestId: ${gatewayReqId}]`, 'success');
-      await new Promise((r) => setTimeout(r, 350));
+      await new Promise((r) => setTimeout(r, 300));
 
       if (gatewayStatus === 'SUCCESS') {
         addStreamLog(`Order execution finalized: APPROVED & Logged in MongoDB database!`, 'success');
+      } else if (orderData.executionDetails?.doNotResend && orderData.executionDetails?.outcome === 'unknown') {
+        addStreamLog(`AMBIGUOUS RESPONSE (502 / Timeout / [Q1IS): DO NOT RESEND! Verify with support@order360.io.`, 'warn');
       } else if (gatewayStatus === 'DECLINED') {
         addStreamLog(`Order execution finalized: DECLINED by gateway. Saved audit trail.`, 'warn');
       } else if (gatewayStatus === 'VIOLATED') {
-        addStreamLog(`Order execution finalized: VIOLATED! Duplicate record execution is strictly prohibited.`, 'error');
+        addStreamLog(`Order execution finalized: VIOLATED / DUPLICATE (409). Saved audit trail.`, 'error');
       } else {
         addStreamLog(`Order execution finalized: FAILED. Saved error details in audit log.`, 'error');
       }
@@ -630,24 +724,32 @@ export const OrderSubmitPage: React.FC = () => {
   const handleOpenConfigModal = (plugin: OrderTypePluginInfo, e: React.MouseEvent) => {
     e.stopPropagation();
     setConfigPlugin(plugin);
+    setWorkflowEnabledState(plugin.enabled !== false);
+    setFeatureFlagsState({
+      environment: plugin.featureFlags?.environment || (plugin.supportsEnvironmentSwitch ? 'test' : 'live'),
+      emailVerificationGate: plugin.featureFlags?.emailVerificationGate !== false,
+      productCatalogSelector: plugin.featureFlags?.productCatalogSelector !== false,
+      duplicatePolicyGuard: plugin.featureFlags?.duplicatePolicyGuard !== false,
+      strictChecksumValidation: plugin.featureFlags?.strictChecksumValidation !== false,
+      blockAmbiguousRetry: plugin.featureFlags?.blockAmbiguousRetry !== false,
+      autoTruncateTextFields: plugin.featureFlags?.autoTruncateTextFields ?? Boolean(plugin.paymentChannel === 'ACH'),
+    });
 
     const currentDisabled = plugin.formSchema
       .filter((f: any) => f.disabled && !f.required && f.name !== 'TRACKINGID')
       .map((f: any) => f.name);
 
     setDisabledFieldList(currentDisabled);
-    setFixedFieldsState(plugin.fixedFields || { SOURCEID: 'GGS', COMPANYID: '233' });
+    setFixedFieldsState(plugin.fixedFields || {});
     setDisabledOptionsState(plugin.disabledOptions || {});
-    setProductsState(plugin.products || [
-      { id: 'prod-1', name: 'Doc Wellness', prodId: 'HLTH', promoId: 'HLTH790', enabled: true },
-      { id: 'prod-2', name: 'NoIdTheft', prodId: 'PROT', promoId: 'PROT995', enabled: true },
-    ]);
+    setProductsState(plugin.products || []);
 
     const selectFields = plugin.formSchema.filter((f: any) => f.type === 'select' && f.options?.length);
     if (selectFields.length > 0) {
       setSelectedOptionFieldName(selectFields[0].name);
     }
 
+    setAdminTab('CONTROLS');
     setEditingProductId(null);
     setNewFixedFieldName('');
     setNewFixedFieldValue('');
@@ -685,11 +787,17 @@ export const OrderSubmitPage: React.FC = () => {
 
   const handleStartEditProduct = (prod: ProductCatalogItem) => {
     setEditingProductId(prod.id);
-    setEditProductDraft({ name: prod.name, prodId: prod.prodId, promoId: prod.promoId });
+    setEditProductDraft({
+      name: prod.name,
+      prodId: prod.prodId,
+      promoId: prod.promoId || '',
+      companyId: prod.companyId || '',
+    });
   };
 
   const handleSaveEditProduct = (productId: string) => {
-    if (!editProductDraft.name || !editProductDraft.prodId || !editProductDraft.promoId) return;
+    const needsPromo = configPlugin?.usesPromoId !== false;
+    if (!editProductDraft.name || !editProductDraft.prodId || (needsPromo && !editProductDraft.promoId)) return;
 
     setProductsState((prev) =>
       prev.map((p) =>
@@ -698,7 +806,8 @@ export const OrderSubmitPage: React.FC = () => {
               ...p,
               name: editProductDraft.name.trim(),
               prodId: editProductDraft.prodId.toUpperCase().trim(),
-              promoId: editProductDraft.promoId.toUpperCase().trim(),
+              promoId: editProductDraft.promoId ? editProductDraft.promoId.toUpperCase().trim() : '',
+              companyId: editProductDraft.companyId ? editProductDraft.companyId.trim() : undefined,
             }
           : p
       )
@@ -724,18 +833,20 @@ export const OrderSubmitPage: React.FC = () => {
 
   const handleAddProduct = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newProduct.name || !newProduct.prodId || !newProduct.promoId) return;
+    const needsPromo = configPlugin?.usesPromoId !== false;
+    if (!newProduct.name || !newProduct.prodId || (needsPromo && !newProduct.promoId)) return;
 
     const created: ProductCatalogItem = {
       id: `prod-${Date.now()}`,
       name: newProduct.name.trim(),
       prodId: newProduct.prodId.toUpperCase().trim(),
-      promoId: newProduct.promoId.toUpperCase().trim(),
+      promoId: newProduct.promoId ? newProduct.promoId.toUpperCase().trim() : '',
+      companyId: newProduct.companyId ? newProduct.companyId.trim() : undefined,
       enabled: true,
     };
 
     setProductsState((prev) => [...prev, created]);
-    setNewProduct({ name: '', prodId: '', promoId: '' });
+    setNewProduct({ name: '', prodId: '', promoId: '', companyId: '' });
   };
 
   const handleUpdateFixedFieldValue = (fieldName: string, value: string) => {
@@ -770,16 +881,20 @@ export const OrderSubmitPage: React.FC = () => {
     setSavingConfig(true);
     try {
       await api.patch(`/order-types/${configPlugin.typeId}/fields`, {
+        enabled: workflowEnabledState,
+        featureFlags: featureFlagsState,
         disabledFields: disabledFieldList,
         fixedFields: fixedFieldsState,
         disabledOptions: disabledOptionsState,
         products: productsState,
       });
       setShowConfigModal(false);
-      await fetchOrderTypes();
+      const refreshed: any = await api.get('/order-types');
+      const updatedList: OrderTypePluginInfo[] = refreshed.data || [];
+      setOrderTypes(updatedList);
 
       if (selectedType && selectedType.typeId === configPlugin.typeId) {
-        const updated = orderTypes.find((p) => p.typeId === configPlugin.typeId);
+        const updated = updatedList.find((p) => p.typeId === configPlugin.typeId);
         if (updated) {
           setSelectedType(updated);
           setFormData((prev) => ({ ...prev, ...fixedFieldsState }));
@@ -821,13 +936,13 @@ export const OrderSubmitPage: React.FC = () => {
 
       {/* STEP 1: Select Order Type */}
       {step === 'SELECT' && (
-        <div className="grid grid-cols-1 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {orderTypes.length === 0 && !loadingOrderTypes ? (
-            <Card className="p-8 text-center space-y-3">
+            <Card className="p-8 text-center space-y-3 md:col-span-2">
               <AlertCircle className="w-8 h-8 text-amber-500 mx-auto" />
               <h3 className="text-sm font-bold text-slate-900 dark:text-white">No Order Workflows Available</h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Failed to load plugin configurations from backend server.
+                No enabled order workflows are currently active or backend could not be reached.
               </p>
               <Button size="sm" icon={RotateCcw} onClick={fetchOrderTypes}>
                 Retry Loading Workflows
@@ -839,32 +954,78 @@ export const OrderSubmitPage: React.FC = () => {
             const disabledCount = plugin.formSchema.filter((f: any) => f.disabled).length;
             const activeProducts = plugin.products?.filter((p) => p.enabled) || [];
             const fixedKeys = Object.keys(plugin.fixedFields || {});
+            const isDisabledWorkflow = plugin.enabled === false;
+            const isAch = plugin.paymentChannel === 'ACH';
 
             return (
               <div
                 key={plugin.typeId}
                 onClick={() => handleSelectType(plugin)}
-                className="bg-white dark:bg-dark-card border border-slate-200 dark:border-dark-border hover:border-brand-500 dark:hover:border-brand-500 p-6 rounded-2xl cursor-pointer transition-all duration-200 shadow-sm hover:shadow-xl group flex flex-col justify-between relative"
+                className={`bg-white dark:bg-dark-card border p-6 rounded-2xl transition-all duration-200 shadow-sm flex flex-col justify-between relative group ${
+                  isDisabledWorkflow
+                    ? 'border-slate-300 dark:border-slate-800 opacity-65 hover:opacity-90 cursor-not-allowed'
+                    : 'border-slate-200 dark:border-dark-border hover:border-brand-500 dark:hover:border-brand-500 hover:shadow-xl cursor-pointer'
+                }`}
               >
                 <div>
-                  <div className="flex items-center justify-between">
-                    <div className="w-12 h-12 rounded-xl bg-brand-500/10 text-brand-500 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
+                  <div className="flex items-start justify-between gap-2 mb-4">
+                    <div
+                      className={`w-12 h-12 rounded-xl flex items-center justify-center transition-transform ${
+                        isAch
+                          ? 'bg-cyan-500/10 text-cyan-500'
+                          : 'bg-brand-500/10 text-brand-500'
+                      } ${!isDisabledWorkflow ? 'group-hover:scale-110' : ''}`}
+                    >
                       <IconComponent className="w-6 h-6" />
                     </div>
+
                     {user?.role === 'ADMIN' && (
-                      <button
-                        onClick={(e) => handleOpenConfigModal(plugin, e)}
-                        className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-brand-500 hover:text-white transition-colors flex items-center space-x-1.5 shadow-2xs"
-                        title="Configure Products, Fixed Fields, Options & Form Schema (Admin Only)"
-                      >
-                        <Settings className="w-4 h-4" />
-                        <span>Manage Form & Options</span>
-                      </button>
+                      <div className="flex items-center space-x-1.5 flex-wrap justify-end">
+                        <button
+                          type="button"
+                          disabled={togglingWorkflowId === plugin.typeId}
+                          onClick={(e) => handleQuickToggleWorkflow(plugin, e)}
+                          className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition-colors flex items-center space-x-1 border ${
+                            isDisabledWorkflow
+                              ? 'bg-rose-500/10 text-rose-500 border-rose-500/25 hover:bg-emerald-500/15 hover:text-emerald-500 hover:border-emerald-500/30'
+                              : 'bg-emerald-500/10 text-emerald-500 border-emerald-500/25 hover:bg-rose-500/15 hover:text-rose-500 hover:border-rose-500/30'
+                          }`}
+                          title={isDisabledWorkflow ? 'Click to Enable this workflow' : 'Click to Disable this workflow'}
+                        >
+                          <Power className="w-3.5 h-3.5" />
+                          <span>{isDisabledWorkflow ? 'Disabled' : 'Enabled'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => handleOpenConfigModal(plugin, e)}
+                          className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-brand-500 hover:text-white transition-colors flex items-center space-x-1 shadow-2xs"
+                          title="Configure Features, Environment, Products, Fixed Fields & Form Schema (Admin Only)"
+                        >
+                          <Settings className="w-3.5 h-3.5" />
+                          <span>Settings</span>
+                        </button>
+                      </div>
                     )}
                   </div>
 
-                  <div className="text-xs font-semibold text-brand-400 uppercase tracking-wider">{plugin.category}</div>
-                  <h3 className="text-base font-bold text-slate-900 dark:text-white mt-1 group-hover:text-brand-500 transition-colors">
+                  <div className="flex items-center space-x-2 flex-wrap gap-y-1">
+                    <span className="text-[11px] font-semibold text-brand-400 uppercase tracking-wider">
+                      {plugin.category}
+                    </span>
+                    {plugin.supportsEnvironmentSwitch && (
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase border ${
+                          plugin.featureFlags?.environment === 'live'
+                            ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
+                            : 'bg-amber-500/10 text-amber-400 border-amber-500/25'
+                        }`}
+                      >
+                        {plugin.featureFlags?.environment === 'live' ? 'LIVE API' : 'TEST / STAGING'}
+                      </span>
+                    )}
+                  </div>
+
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white mt-1.5 group-hover:text-brand-500 transition-colors">
                     {plugin.name}
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-dark-muted mt-2 leading-relaxed">
@@ -875,22 +1036,22 @@ export const OrderSubmitPage: React.FC = () => {
                   <div className="mt-4 flex flex-wrap gap-2">
                     <span className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 flex items-center space-x-1">
                       <Package className="w-3.5 h-3.5" />
-                      <span>{activeProducts.length} Active Product{activeProducts.length !== 1 ? 's' : ''}</span>
+                      <span>{activeProducts.length} Active Package{activeProducts.length !== 1 ? 's' : ''}</span>
                     </span>
                     <span className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 flex items-center space-x-1">
                       <Lock className="w-3 h-3" />
-                      <span>{fixedKeys.length} Fixed Field{fixedKeys.length !== 1 ? 's' : ''} ({fixedKeys.join(', ') || 'None'})</span>
+                      <span>{fixedKeys.length} Fixed ({fixedKeys.join(', ') || 'None'})</span>
                     </span>
                     {disabledCount > 0 && (
                       <span className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500/10 text-amber-500 border border-amber-500/20">
-                        {disabledCount} field{disabledCount > 1 ? 's' : ''} disabled
+                        {disabledCount} field{disabledCount > 1 ? 's' : ''} hidden
                       </span>
                     )}
                   </div>
                 </div>
 
                 <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs font-semibold text-brand-500">
-                  <span>Open Submission Form</span>
+                  <span>{isDisabledWorkflow ? 'Workflow Disabled (Enable in Settings)' : 'Open Submission Form'}</span>
                   <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
                 </div>
               </div>
@@ -994,84 +1155,113 @@ export const OrderSubmitPage: React.FC = () => {
               required
             />
 
-            {/* Interactive Visual Product Selector */}
-            {selectedType.typeId === 'TYPE_IMPORT_SALE' && (
-              <div className="space-y-3">
-                <label className="block text-xs font-black text-slate-800 dark:text-slate-200 uppercase tracking-wider flex items-center space-x-1">
-                  <span>SELECT PRODUCT PACKAGE</span>
-                  <span className="text-rose-500 font-bold">*</span>
-                </label>
+            {/* Interactive Visual Product / Promotion Selector (Toggleable by Admin featureFlags.productCatalogSelector) */}
+            {selectedType.featureFlags?.productCatalogSelector !== false &&
+              (selectedType.products?.filter((p) => p.enabled).length || 0) > 0 && (
+                <div className="space-y-3">
+                  <label className="block text-xs font-black text-slate-800 dark:text-slate-200 uppercase tracking-wider flex items-center space-x-1">
+                    <span>{selectedType.usesPromoId ? 'SELECT PRODUCT PACKAGE' : 'SELECT PROMOTION PACKAGE (ORDER360)'}</span>
+                    <span className="text-rose-500 font-bold">*</span>
+                  </label>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {selectedType.products
-                    ?.filter((p) => p.enabled)
-                    .map((prod) => {
-                      const isSelected = selectedProductId === prod.id;
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {selectedType.products
+                      ?.filter((p) => p.enabled)
+                      .map((prod) => {
+                        const isSelected = selectedProductId === prod.id;
 
-                      return (
-                        <div
-                          key={prod.id}
-                          onClick={() => handleProductSelect(prod.id)}
-                          className={`p-4 rounded-2xl border cursor-pointer transition-all duration-300 flex flex-col justify-between space-y-4 relative group ${
-                            isSelected
-                              ? 'bg-slate-900 border-2 border-indigo-500 shadow-[0_0_25px_rgba(99,102,241,0.25)] ring-1 ring-indigo-500/50'
-                              : 'bg-slate-900/60 border border-slate-800/90 hover:border-slate-700 hover:bg-slate-900/80'
-                          }`}
-                        >
-                          <div className="flex items-start justify-between">
-                            <div className="flex items-center space-x-3.5">
+                        return (
+                          <div
+                            key={prod.id}
+                            onClick={() => handleProductSelect(prod.id)}
+                            className={`p-4 rounded-2xl border cursor-pointer transition-all duration-300 flex flex-col justify-between space-y-4 relative group ${
+                              isSelected
+                                ? 'bg-slate-900 border-2 border-indigo-500 shadow-[0_0_25px_rgba(99,102,241,0.25)] ring-1 ring-indigo-500/50'
+                                : 'bg-slate-900/60 border border-slate-800/90 hover:border-slate-700 hover:bg-slate-900/80'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between">
+                              <div className="flex items-center space-x-3.5">
+                                <div
+                                  className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors shadow-sm ${
+                                    isSelected
+                                      ? 'bg-indigo-600 text-white'
+                                      : 'bg-slate-800/80 text-slate-400 group-hover:text-slate-200'
+                                  }`}
+                                >
+                                  <Package className="w-5 h-5" />
+                                </div>
+                                <div>
+                                  <h4 className="font-extrabold text-white text-sm tracking-tight">{prod.name}</h4>
+                                  <span className="text-[11px] text-slate-400 font-medium">
+                                    {selectedType.usesPromoId ? 'Package Identifier' : 'Order360 Promotion'}
+                                  </span>
+                                </div>
+                              </div>
+
                               <div
-                                className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors shadow-sm ${
+                                className={`w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all ${
                                   isSelected
-                                    ? 'bg-indigo-600 text-white'
-                                    : 'bg-slate-800/80 text-slate-400 group-hover:text-slate-200'
+                                    ? 'border-indigo-400 bg-indigo-500 text-white scale-105 shadow-md shadow-indigo-500/30'
+                                    : 'border-slate-700 bg-transparent'
                                 }`}
                               >
-                                <Package className="w-5 h-5" />
-                              </div>
-                              <div>
-                                <h4 className="font-extrabold text-white text-sm tracking-tight">{prod.name}</h4>
-                                <span className="text-[11px] text-slate-400 font-medium">Package Identifier</span>
+                                {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
                               </div>
                             </div>
 
-                            <div
-                              className={`w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all ${
-                                isSelected
-                                  ? 'border-indigo-400 bg-indigo-500 text-white scale-105 shadow-md shadow-indigo-500/30'
-                                  : 'border-slate-700 bg-transparent'
-                              }`}
-                            >
-                              {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                            <div className="flex items-center flex-wrap gap-2 text-[11px] font-mono pt-1">
+                              <span
+                                className={`px-3 py-1.5 rounded-xl font-extrabold border transition-all ${
+                                  isSelected
+                                    ? 'bg-indigo-950/80 text-indigo-300 border-indigo-500/40 shadow-inner'
+                                    : 'bg-indigo-950/30 text-indigo-400/90 border border-indigo-900/40'
+                                }`}
+                              >
+                                PRODID: {prod.prodId}
+                              </span>
+                              {selectedType.usesPromoId && prod.promoId && (
+                                <span
+                                  className={`px-3 py-1.5 rounded-xl font-extrabold border transition-all ${
+                                    isSelected
+                                      ? 'bg-indigo-950/80 text-indigo-300 border-indigo-500/40 shadow-inner'
+                                      : 'bg-indigo-950/30 text-indigo-400/90 border border-indigo-900/40'
+                                  }`}
+                                >
+                                  PROMOID: {prod.promoId}
+                                </span>
+                              )}
+                              {!selectedType.usesPromoId && prod.companyId && (
+                                <span
+                                  className={`px-3 py-1.5 rounded-xl font-extrabold border transition-all ${
+                                    isSelected
+                                      ? 'bg-cyan-950/80 text-cyan-300 border-cyan-500/40 shadow-inner'
+                                      : 'bg-cyan-950/30 text-cyan-400/90 border border-cyan-900/40'
+                                  }`}
+                                >
+                                  COMPANYID: {prod.companyId}
+                                </span>
+                              )}
                             </div>
                           </div>
-
-                          <div className="flex items-center space-x-2.5 text-[11px] font-mono pt-1">
-                            <span className={`px-3 py-1.5 rounded-xl font-extrabold border transition-all ${
-                              isSelected
-                                ? 'bg-indigo-950/80 text-indigo-300 border-indigo-500/40 shadow-inner'
-                                : 'bg-indigo-950/30 text-indigo-400/90 border border-indigo-900/40'
-                            }`}>
-                              PRODID: {prod.prodId}
-                            </span>
-                            <span className={`px-3 py-1.5 rounded-xl font-extrabold border transition-all ${
-                              isSelected
-                                ? 'bg-indigo-950/80 text-indigo-300 border-indigo-500/40 shadow-inner'
-                                : 'bg-indigo-950/30 text-indigo-400/90 border border-indigo-900/40'
-                            }`}>
-                              PROMOID: {prod.promoId}
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })}
+                        );
+                      })}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {selectedType.formSchema
-                .filter((field: any) => !field.disabled && !['PRODID', 'PROMOID'].includes(field.name))
+                .filter((field: any) => {
+                  if (field.disabled) return false;
+                  const catalogActive =
+                    selectedType.featureFlags?.productCatalogSelector !== false &&
+                    (selectedType.products?.filter((p) => p.enabled).length || 0) > 0;
+                  if (catalogActive && ['PRODID', 'PROMOID'].includes(field.name)) return false;
+                  const activePaymethod = formData.PAYMETHOD || (selectedType.paymentChannel === 'ACH' ? 'CH' : '');
+                  if (isFieldHiddenByPaymentMethod(field.name, activePaymethod)) return false;
+                  return true;
+                })
                 .map((field: any) => {
                   const isFixedByAdmin = selectedType.fixedFields && field.name in selectedType.fixedFields;
                   const isFixedOrAuto = field.name === 'TRACKINGID' || isFixedByAdmin;
@@ -1228,7 +1418,40 @@ export const OrderSubmitPage: React.FC = () => {
                 <span className="font-mono text-cyan-400 font-bold">{resultOrder.executionDetails.externalReference}</span>
               </div>
             )}
+            {resultOrder.executionDetails?.nextBillDate && (
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500">First / Next Bill (PT):</span>
+                <span className="font-mono text-emerald-400 font-bold">{resultOrder.executionDetails.nextBillDate}</span>
+              </div>
+            )}
+            {resultOrder.executionDetails?.duplicateOrderId && (
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500">Existing Duplicate Order:</span>
+                <span className="font-mono text-amber-400 font-bold">#{resultOrder.executionDetails.duplicateOrderId}</span>
+              </div>
+            )}
+            {resultOrder.executionDetails?.gatewayEnvironment && (
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500">Gateway Environment:</span>
+                <span className="font-mono uppercase text-brand-400 font-bold">{resultOrder.executionDetails.gatewayEnvironment}</span>
+              </div>
+            )}
           </div>
+
+          {resultOrder.executionDetails?.doNotResend && (
+            <div className="max-w-lg mx-auto mb-6 p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-left text-xs text-amber-300 space-y-1.5">
+              <div className="font-bold flex items-center text-amber-400">
+                <AlertTriangle className="w-4 h-4 mr-1.5 flex-shrink-0" />
+                {resultOrder.executionDetails.outcome === 'duplicate'
+                  ? 'Duplicate Order Detected (HTTP 409) — Do Not Resend'
+                  : 'Ambiguous Gateway Outcome (502 / Timeout / [Q1IS) — DO NOT RESEND'}
+              </div>
+              <p className="text-[11px] text-slate-300 leading-relaxed">
+                {resultOrder.executionDetails.lastError ||
+                  'This sale may have already been saved or charged. Tell the customer the order is being confirmed and contact support@order360.io with the TRACKINGID and RequestId.'}
+              </p>
+            </div>
+          )}
 
           <div className="flex items-center justify-center space-x-3">
             <Button
@@ -1274,8 +1497,18 @@ export const OrderSubmitPage: React.FC = () => {
                 <div className="space-y-1">
                   <h4 className="font-bold text-amber-300 text-xs">Are you sure you want to submit this order?</h4>
                   <p className="text-[11px] text-slate-300 leading-relaxed">
-                    This will dispatch the formatted payload to the live payment gateway proxy at{' '}
-                    <code className="font-mono text-brand-400">api.boilfrog.com</code> and record the execution in the database.
+                    This will dispatch the formatted payload to{' '}
+                    <code className="font-mono text-brand-400">{selectedType?.gatewayHost || 'api.boilfrog.com'}</code>
+                    {selectedType?.supportsEnvironmentSwitch && (
+                      <>
+                        {' '}in{' '}
+                        <strong className="uppercase text-amber-300">
+                          {selectedType.featureFlags?.environment || 'test'}
+                        </strong>{' '}
+                        mode
+                      </>
+                    )}{' '}
+                    and record the execution in the database.
                   </p>
                 </div>
               </div>
@@ -1517,7 +1750,18 @@ export const OrderSubmitPage: React.FC = () => {
       >
         <div className="space-y-6 text-xs">
           {/* Section Navigation Tabs */}
-          <div className="flex border-b border-slate-200 dark:border-slate-800 space-x-6">
+          <div className="flex flex-wrap border-b border-slate-200 dark:border-slate-800 gap-x-5 gap-y-2">
+            <button
+              onClick={() => setAdminTab('CONTROLS')}
+              className={`pb-3 text-xs font-bold transition-all border-b-2 flex items-center space-x-2 ${
+                adminTab === 'CONTROLS'
+                  ? 'border-brand-500 text-brand-500'
+                  : 'border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Sliders className="w-4 h-4" />
+              <span>Features &amp; Controls</span>
+            </button>
             <button
               onClick={() => setAdminTab('PRODUCTS')}
               className={`pb-3 text-xs font-bold transition-all border-b-2 flex items-center space-x-2 ${
@@ -1564,6 +1808,144 @@ export const OrderSubmitPage: React.FC = () => {
             </button>
           </div>
 
+          {/* TAB 0: WORKFLOW & FEATURE ENABLE/DISABLE CONTROLS */}
+          {adminTab === 'CONTROLS' && (
+            <div className="space-y-4">
+              <p className="text-slate-500 dark:text-slate-400 leading-relaxed">
+                Enable or disable this entire workflow, switch gateway environments, and toggle individual operational features without removing any capability.
+              </p>
+
+              {/* Master Workflow Switch */}
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
+                <div>
+                  <div className="font-bold text-slate-900 dark:text-white text-sm flex items-center space-x-2">
+                    <Power className="w-4 h-4 text-brand-400" />
+                    <span>Workflow Master Switch</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    When disabled, operators cannot view or submit orders for this workflow (Admins can still manage &amp; re-enable it anytime).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setWorkflowEnabledState((prev) => !prev)}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 flex-shrink-0 border ${
+                    workflowEnabledState
+                      ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30 hover:bg-emerald-500/25'
+                      : 'bg-rose-500/15 text-rose-500 border-rose-500/30 hover:bg-rose-500/25'
+                  }`}
+                >
+                  <Power className="w-3.5 h-3.5" />
+                  <span>{workflowEnabledState ? 'Workflow Enabled' : 'Workflow Disabled'}</span>
+                </button>
+              </div>
+
+              {/* Order360 Test vs Live Environment Switcher */}
+              {configPlugin?.supportsEnvironmentSwitch && (
+                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <div className="font-bold text-slate-900 dark:text-white text-sm flex items-center space-x-2">
+                      <FlaskConical className="w-4 h-4 text-amber-400" />
+                      <span>Order360 Gateway Environment</span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      Switch between Staging (<code className="font-mono">staging-api.order360.io</code> + Test Key) and Live (<code className="font-mono">api.order360.io</code> + Live Key).
+                    </p>
+                  </div>
+                  <div className="flex items-center space-x-2 flex-shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setFeatureFlagsState((prev) => ({ ...prev, environment: 'test' }))}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all ${
+                        featureFlagsState.environment !== 'live'
+                          ? 'bg-amber-500/20 text-amber-400 border-amber-500/40'
+                          : 'bg-slate-100 dark:bg-slate-900 text-slate-400 border-slate-200 dark:border-slate-800'
+                      }`}
+                    >
+                      Test / Staging
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFeatureFlagsState((prev) => ({ ...prev, environment: 'live' }))}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all ${
+                        featureFlagsState.environment === 'live'
+                          ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'
+                          : 'bg-slate-100 dark:bg-slate-900 text-slate-400 border-slate-200 dark:border-slate-800'
+                      }`}
+                    >
+                      Live Production
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Granular Feature Toggles */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {[
+                  {
+                    key: 'emailVerificationGate' as const,
+                    title: 'NeverBounce Email Gate',
+                    desc: 'Require Step 1 email verification before opening the order form.',
+                  },
+                  {
+                    key: 'productCatalogSelector' as const,
+                    title: 'Visual Product Package Selector',
+                    desc: 'Show interactive package cards (when off, PRODID can be typed directly).',
+                  },
+                  {
+                    key: 'duplicatePolicyGuard' as const,
+                    title: 'Pre-Gateway Duplicate Guard',
+                    desc: 'Block repeat submissions locally before calling the upstream gateway.',
+                  },
+                  {
+                    key: 'strictChecksumValidation' as const,
+                    title: 'Strict Luhn & ABA Checksums',
+                    desc: 'Validate Credit Card Luhn & 9-digit Bank ABA routing checksums pre-flight.',
+                  },
+                  {
+                    key: 'blockAmbiguousRetry' as const,
+                    title: '502 / [Q1IS Do-Not-Resend Lock',
+                    desc: 'Block retry on ambiguous timeout/502 responses to prevent double-billing.',
+                  },
+                  {
+                    key: 'autoTruncateTextFields' as const,
+                    title: 'Auto-Truncate Text to API Max',
+                    desc: 'Trim long name/address/tracking text safely (never trims payment digits).',
+                  },
+                ].map((item) => {
+                  const isOn = featureFlagsState[item.key] !== false;
+                  return (
+                    <div
+                      key={item.key}
+                      className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900 dark:text-white text-xs">{item.title}</div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">{item.desc}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFeatureFlagsState((prev) => ({
+                            ...prev,
+                            [item.key]: !(prev[item.key] !== false),
+                          }))
+                        }
+                        className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all flex-shrink-0 border ${
+                          isOn
+                            ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30'
+                            : 'bg-slate-200 dark:bg-slate-800 text-slate-500 border-slate-300 dark:border-slate-700'
+                        }`}
+                      >
+                        {isOn ? 'ON' : 'OFF'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* TAB 1: PRODUCT CATALOG MANAGEMENT */}
           {adminTab === 'PRODUCTS' && (
             <div className="space-y-4">
@@ -1586,20 +1968,28 @@ export const OrderSubmitPage: React.FC = () => {
                         <div className="space-y-3">
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <Input
-                              label="Product Name"
+                              label="Package Name"
                               value={editProductDraft.name}
                               onChange={(e) => setEditProductDraft((p) => ({ ...p, name: e.target.value }))}
                             />
                             <Input
-                              label="PRODID"
+                              label={configPlugin?.usesPromoId === false ? 'PRODID (Promo Code, max 8)' : 'PRODID'}
                               value={editProductDraft.prodId}
                               onChange={(e) => setEditProductDraft((p) => ({ ...p, prodId: e.target.value }))}
                             />
-                            <Input
-                              label="PROMOID"
-                              value={editProductDraft.promoId}
-                              onChange={(e) => setEditProductDraft((p) => ({ ...p, promoId: e.target.value }))}
-                            />
+                            {configPlugin?.usesPromoId === false ? (
+                              <Input
+                                label="COMPANYID (Product # — Optional)"
+                                value={editProductDraft.companyId}
+                                onChange={(e) => setEditProductDraft((p) => ({ ...p, companyId: e.target.value }))}
+                              />
+                            ) : (
+                              <Input
+                                label="PROMOID"
+                                value={editProductDraft.promoId}
+                                onChange={(e) => setEditProductDraft((p) => ({ ...p, promoId: e.target.value }))}
+                              />
+                            )}
                           </div>
 
                           <div className="flex justify-end space-x-2">
@@ -1637,7 +2027,9 @@ export const OrderSubmitPage: React.FC = () => {
                             </div>
                             <span className="font-bold text-slate-900 dark:text-white text-sm">{prod.name}</span>
                             <span className="font-mono text-xs text-brand-400 bg-brand-500/10 px-2.5 py-1 rounded-lg border border-brand-500/20 font-bold whitespace-nowrap">
-                              PRODID: {prod.prodId} | PROMOID: {prod.promoId}
+                              {configPlugin?.usesPromoId === false
+                                ? `PRODID: ${prod.prodId}${prod.companyId ? ` | COMPANYID: ${prod.companyId}` : ''}`
+                                : `PRODID: ${prod.prodId} | PROMOID: ${prod.promoId || ''}`}
                             </span>
                           </div>
 
@@ -1688,23 +2080,31 @@ export const OrderSubmitPage: React.FC = () => {
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <Input
-                    placeholder="Product Name (e.g. Doc Wellness)"
+                    placeholder="Package Name (e.g. Protection Plan)"
                     value={newProduct.name}
                     onChange={(e) => setNewProduct((p) => ({ ...p, name: e.target.value }))}
                     required
                   />
                   <Input
-                    placeholder="PRODID (e.g. HLTH)"
+                    placeholder={configPlugin?.usesPromoId === false ? 'PRODID Promo Code (e.g. PROT1990)' : 'PRODID (e.g. HLTH)'}
                     value={newProduct.prodId}
                     onChange={(e) => setNewProduct((p) => ({ ...p, prodId: e.target.value }))}
                     required
                   />
-                  <Input
-                    placeholder="PROMOID (e.g. HLTH790)"
-                    value={newProduct.promoId}
-                    onChange={(e) => setNewProduct((p) => ({ ...p, promoId: e.target.value }))}
-                    required
-                  />
+                  {configPlugin?.usesPromoId === false ? (
+                    <Input
+                      placeholder="COMPANYID Product # (e.g. 233)"
+                      value={newProduct.companyId}
+                      onChange={(e) => setNewProduct((p) => ({ ...p, companyId: e.target.value }))}
+                    />
+                  ) : (
+                    <Input
+                      placeholder="PROMOID (e.g. HLTH790)"
+                      value={newProduct.promoId}
+                      onChange={(e) => setNewProduct((p) => ({ ...p, promoId: e.target.value }))}
+                      required
+                    />
+                  )}
                 </div>
                 <div className="flex justify-end">
                   <Button type="submit" size="sm" icon={Plus}>

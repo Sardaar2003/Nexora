@@ -8,7 +8,7 @@ import { Select } from '../../components/ui/Select';
 import { Modal } from '../../components/ui/Modal';
 import { NoticeModal } from '../../components/ui/NoticeModal';
 import { OrderDetailModal } from './OrderDetailModal';
-import { Order } from '../../types';
+import { Order, OrderTypePluginInfo } from '../../types';
 import { formatDate } from '../../utils/formatters';
 import { api } from '../../utils/api';
 import { useAuth } from '../../context/AuthContext';
@@ -18,6 +18,7 @@ export const OrderHistoryPage: React.FC = () => {
   const { user } = useAuth();
   const { showLoading, hideLoading } = useLoading();
   const [orders, setOrders] = useState<Order[]>([]);
+  const [orderTypes, setOrderTypes] = useState<OrderTypePluginInfo[]>([]);
   const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 10, totalPages: 1 });
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -32,6 +33,13 @@ export const OrderHistoryPage: React.FC = () => {
     isOpen: false,
     message: '',
   });
+
+  useEffect(() => {
+    api
+      .get('/order-types?includeAll=true')
+      .then((res: any) => setOrderTypes(res.data || []))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     fetchOrders(pagination.page, false);
@@ -180,7 +188,18 @@ export const OrderHistoryPage: React.FC = () => {
             onChange={(e) => setTypeFilter(e.target.value)}
           >
             <option value="">All Order Types</option>
-            <option value="TYPE_IMPORT_SALE">Import Sale Order (TYPE_IMPORT_SALE)</option>
+            {orderTypes.length > 0 ? (
+              orderTypes.map((ot) => (
+                <option key={ot.typeId} value={ot.typeId}>
+                  {ot.name} ({ot.typeId})
+                </option>
+              ))
+            ) : (
+              <>
+                <option value="TYPE_IMPORT_SALE">ImportSale — Credit Card (TYPE_IMPORT_SALE)</option>
+                <option value="TYPE_IMPORT_SALE_ACH">ImportSale — ACH / Checking Account (TYPE_IMPORT_SALE_ACH)</option>
+              </>
+            )}
           </Select>
         </div>
       </Card>

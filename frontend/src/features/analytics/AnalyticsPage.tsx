@@ -30,8 +30,16 @@ const CustomBarTooltip = ({ active, payload, label }: any) => {
 
 export const AnalyticsPage: React.FC = () => {
   const [data, setData] = useState<any>(null);
+  const [plugins, setPlugins] = useState<any[]>([]);
   const [days, setDays] = useState(30);
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    api
+      .get('/order-types?includeAll=true')
+      .then((res: any) => setPlugins(res.data || []))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     fetchAnalytics(days);
@@ -182,10 +190,13 @@ export const AnalyticsPage: React.FC = () => {
           </div>
           <div className="mt-3">
             <div className="text-2xl font-black text-slate-900 dark:text-white">
-              1 <span className="text-xs font-semibold text-slate-500">Plugin Active</span>
+              {plugins.filter((p) => p.enabled !== false).length || 2}{' '}
+              <span className="text-xs font-semibold text-slate-500">
+                of {plugins.length || 2} Plugins Active
+              </span>
             </div>
             <div className="text-xs text-cyan-600 dark:text-cyan-400 font-semibold mt-1">
-              importSale API v1.0 Module
+              Credit Card &amp; ACH Order360 v2.2
             </div>
           </div>
         </Card>
@@ -218,20 +229,60 @@ export const AnalyticsPage: React.FC = () => {
         <div className="lg:col-span-5">
           <Card title="NEXORA Module Execution Matrix" subtitle="Real-time execution status breakdown across active plugins">
             <div className="space-y-4 mt-3">
-              {/* Plugin Overview Header (Theme-Aware Light & Dark) */}
-              <div className="p-4 rounded-xl bg-slate-100 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-2">
-                    <Package className="w-4 h-4 text-brand-600 dark:text-brand-400" />
-                    <span className="font-bold text-slate-900 dark:text-white text-xs">ImportSale Order Plugin</span>
-                  </div>
-                  <span className="text-[10px] font-mono font-bold bg-brand-500/10 text-brand-600 dark:text-brand-400 px-2 py-0.5 rounded border border-brand-500/20">
-                    TYPE_IMPORT_SALE
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Processes ACH Checking & Credit Card authorizations via upstream proxy integration.
-                </p>
+              {/* Plugin Overview Cards (Dynamic across registered Credit Card & ACH plugins) */}
+              <div className="space-y-2.5">
+                {(plugins.length > 0
+                  ? plugins
+                  : [
+                      {
+                        typeId: 'TYPE_IMPORT_SALE',
+                        name: 'ImportSale — Credit Card',
+                        description: 'Credit Card authorizations via Boilfrog proxy.',
+                        enabled: true,
+                      },
+                      {
+                        typeId: 'TYPE_IMPORT_SALE_ACH',
+                        name: 'ImportSale — ACH / Checking Account',
+                        description: 'Order360 v2.2 ACH Checking authorizations.',
+                        enabled: true,
+                      },
+                    ]
+                ).map((pl) => {
+                  const typeCount =
+                    (data?.typeDistribution || []).find((t: any) => t.name === pl.typeId)?.value || 0;
+                  return (
+                    <div
+                      key={pl.typeId}
+                      className="p-3.5 rounded-xl bg-slate-100 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center space-x-2 min-w-0">
+                          <Package className="w-4 h-4 text-brand-600 dark:text-brand-400 flex-shrink-0" />
+                          <span className="font-bold text-slate-900 dark:text-white text-xs truncate">
+                            {pl.name}
+                          </span>
+                        </div>
+                        <div className="flex items-center space-x-1.5 flex-shrink-0">
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                              pl.enabled !== false
+                                ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20'
+                                : 'bg-rose-500/10 text-rose-500 border-rose-500/20'
+                            }`}
+                          >
+                            {pl.enabled !== false ? 'ENABLED' : 'DISABLED'}
+                          </span>
+                          <span className="text-[10px] font-mono font-bold bg-brand-500/10 text-brand-600 dark:text-brand-400 px-2 py-0.5 rounded border border-brand-500/20">
+                            {typeCount} orders
+                          </span>
+                        </div>
+                      </div>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                        {pl.description}
+                      </p>
+                    </div>
+                  );
+                })}
               </div>
 
               {/* Status Performance Progress Bars (Theme-Aware Light & Dark Tracks) */}

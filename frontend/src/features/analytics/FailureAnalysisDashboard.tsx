@@ -549,7 +549,7 @@ export const FailureAnalysisDashboard: React.FC<FailureAnalysisProps> = ({ range
                   : selectedDiagnosticOrder.failureCategory === 'GATEWAY_DECLINED'
                   ? 'Issuer bank declined transaction. Confirm billing address, ZIP code, or account balance with customer.'
                   : selectedDiagnosticOrder.failureCategory === 'SYSTEM_TIMEOUT_ERROR'
-                  ? 'Upstream gateway server timed out (>12s). Verify network gateway connectivity or api.boilfrog.com health.'
+                  ? 'Upstream gateway timed out (502 / >30s). For Order360 ACH sales, DO NOT resend — confirm status with support@order360.io using TRACKINGID and RequestId first.'
                   : 'Review order payload parameters and retry submission or contact platform administrator.'}
               </p>
             </div>

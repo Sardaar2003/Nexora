@@ -12,6 +12,7 @@ export type Permission =
   | 'orders:view:self'
   | 'orders:retry'
   | 'orders:delete'
+  | 'orders:manage'
   | 'users:manage'
   | 'groups:manage'
   | 'api_logs:view'
@@ -29,6 +30,7 @@ const ROLE_PERMISSIONS: Record<string, Permission[]> = {
     'orders:view:self',
     'orders:retry',
     'orders:delete',
+    'orders:manage',
     'users:manage',
     'groups:manage',
     'api_logs:view',

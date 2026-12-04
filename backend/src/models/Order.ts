@@ -2,6 +2,8 @@ import mongoose, { Schema, Document } from 'mongoose';
 
 export type OrderStatus = 'DRAFT' | 'SUBMITTED' | 'PROCESSING' | 'SUCCESS' | 'FAILED' | 'DECLINED' | 'VIOLATED';
 
+export type OrderExecutionOutcome = 'created' | 'duplicate' | 'refused' | 'unknown';
+
 export type FailureCategory =
   | 'POLICY_DUPLICATE_VIOLATION'
   | 'GATEWAY_DECLINED'
@@ -20,13 +22,19 @@ export interface IOrderExecutionDetails {
   externalReference?: string;
   idempotencyKey?: string;
   requestId?: string;
+  httpStatus?: number;
+  outcome?: OrderExecutionOutcome;
+  doNotResend?: boolean;
+  duplicateOrderId?: string;
+  nextBillDate?: string;
+  gatewayEnvironment?: 'test' | 'live';
   gatewayAttributes?: Record<string, any>;
   rawResponse?: Record<string, any>;
 }
 
 export interface IOrder extends Document {
   orderId: string; // e.g. ORD-865014
-  orderType: string; // e.g. TYPE_IMPORT_SALE, TYPE_A_SAVINGS, TYPE_B_ALLOCATION, TYPE_C_LIQUIDATION
+  orderType: string; // e.g. TYPE_IMPORT_SALE, TYPE_IMPORT_SALE_ACH
   userId: mongoose.Types.ObjectId;
   groupId?: mongoose.Types.ObjectId;
   customerReference: string;
@@ -72,6 +80,12 @@ const OrderSchema: Schema = new Schema(
       externalReference: String,
       idempotencyKey: { type: String, index: true },
       requestId: String,
+      httpStatus: Number,
+      outcome: { type: String, enum: ['created', 'duplicate', 'refused', 'unknown'] },
+      doNotResend: { type: Boolean, default: false },
+      duplicateOrderId: String,
+      nextBillDate: String,
+      gatewayEnvironment: { type: String, enum: ['test', 'live'] },
       gatewayAttributes: { type: Schema.Types.Mixed, default: {} },
       rawResponse: { type: Schema.Types.Mixed, default: {} },
     },

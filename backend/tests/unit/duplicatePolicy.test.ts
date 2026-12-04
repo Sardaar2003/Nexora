@@ -82,4 +82,41 @@ describe('1 Card Per Product & CVV/Expiry Retry Policy Validation', () => {
     expect(violation).toBeNull(); // Allowed!
   });
 
+  it('SCENARIO 6: Prior ACH Order with doNotResend=true (502 / [Q1IS) -> MUST BE BLOCKED (VIOLATED)', () => {
+    const priorOrders = [
+      {
+        orderId: 'ORD-100006',
+        status: 'FAILED',
+        payload: { ACCTNUM: '1234567890', PRODID: 'PROT1990' },
+        executionDetails: {
+          doNotResend: true,
+          outcome: 'unknown',
+          lastError: 'Proxy error: timeout of 15000ms exceeded. DO NOT RESEND.',
+        },
+      },
+    ];
+
+    const violation = evaluateDuplicateViolation(priorOrders);
+    expect(violation).not.toBeNull();
+    expect(violation?.orderId).toBe('ORD-100006');
+  });
+
+  it('SCENARIO 7: Prior ACH Order refused due to Invalid Routing Number -> MUST BE ALLOWED (RETRY PERMITTED)', () => {
+    const priorOrders = [
+      {
+        orderId: 'ORD-100007',
+        status: 'FAILED',
+        payload: { ACCTNUM: '1234567890', PRODID: 'PROT1990' },
+        executionDetails: {
+          doNotResend: false,
+          outcome: 'refused',
+          lastError: '[API_ERROR] invalid routing number',
+        },
+      },
+    ];
+
+    const violation = evaluateDuplicateViolation(priorOrders);
+    expect(violation).toBeNull();
+  });
+
 });
