@@ -5,6 +5,7 @@ import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
+import { CustomSelect } from '../../components/ui/CustomSelect';
 import { User, UserRole, UserStatus } from '../../types';
 import { formatDate } from '../../utils/formatters';
 import { api } from '../../utils/api';
@@ -293,15 +294,17 @@ export const UserManagementPage: React.FC = () => {
                     <td className="p-3.5 font-bold text-slate-900 dark:text-white">{u.firstName} {u.lastName}</td>
                     <td className="p-3.5 font-mono text-slate-500">{u.email}</td>
                     <td className="p-3.5">
-                      <select
+                      <CustomSelect
+                        size="sm"
                         value={u.role}
-                        onChange={(e) => handleChangeRole(u, e.target.value as UserRole)}
-                        className="bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded px-2 py-1 text-[11px] font-bold text-brand-600 dark:text-brand-400"
-                      >
-                        <option value="ADMIN">ADMIN</option>
-                        <option value="MANAGER">MANAGER</option>
-                        <option value="USER">USER</option>
-                      </select>
+                        onChange={(val) => handleChangeRole(u, val as UserRole)}
+                        options={[
+                          { label: 'ADMIN', value: 'ADMIN' },
+                          { label: 'MANAGER', value: 'MANAGER' },
+                          { label: 'USER', value: 'USER' },
+                        ]}
+                        className="font-bold text-brand-600 dark:text-brand-400"
+                      />
                     </td>
                     <td className="p-3.5">
                       <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${

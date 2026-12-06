@@ -1151,20 +1151,22 @@ export const OrderSubmitPage: React.FC = () => {
                       of <strong className="text-slate-900 dark:text-white">{orderTypes.length}</strong> execution workflow
                       {orderTypes.length !== 1 ? 's' : ''}
                     </span>
-                    <div className="flex items-center space-x-1.5">
+                    <div className="flex items-center space-x-2">
                       <span className="text-[11px]">Per page:</span>
-                      <select
-                        value={workflowsPerPage}
-                        onChange={(e) => {
-                          setWorkflowsPerPage(Number(e.target.value));
+                      <CustomSelect
+                        size="sm"
+                        value={String(workflowsPerPage)}
+                        onChange={(val) => {
+                          setWorkflowsPerPage(Number(val));
                           setWorkflowPage(1);
                         }}
-                        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-2 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:outline-none focus:border-brand-500"
-                      >
-                        <option value={2}>2</option>
-                        <option value={5}>5</option>
-                        <option value={10}>10</option>
-                      </select>
+                        options={[
+                          { label: '2', value: '2' },
+                          { label: '5', value: '5' },
+                          { label: '10', value: '10' },
+                        ]}
+                        className="w-20"
+                      />
                     </div>
                   </div>
 

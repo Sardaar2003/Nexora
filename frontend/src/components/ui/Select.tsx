@@ -1,10 +1,65 @@
-import React from 'react';
-import { ChevronDown } from 'lucide-react';
+import React, { useMemo } from 'react';
+import { CustomSelect, SelectOption } from './CustomSelect';
 
-interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
+interface SelectProps {
   label?: string;
   error?: string;
-  options?: Array<{ label: string; value: string }>;
+  options?: SelectOption[];
+  children?: React.ReactNode;
+  value?: string | number | readonly string[];
+  defaultValue?: string | number | readonly string[];
+  onChange?: (e: React.ChangeEvent<HTMLSelectElement>) => void;
+  name?: string;
+  required?: boolean;
+  disabled?: boolean;
+  placeholder?: string;
+  size?: 'sm' | 'md';
+  className?: string;
+}
+
+function extractNodeText(node: React.ReactNode): string {
+  if (node === null || node === undefined || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(extractNodeText).join('');
+  if (React.isValidElement(node)) return extractNodeText(node.props?.children);
+  return '';
+}
+
+function extractOptionsFromChildren(children: React.ReactNode): SelectOption[] {
+  const result: SelectOption[] = [];
+
+  React.Children.forEach(children, (child) => {
+    if (!child) return;
+
+    if (Array.isArray(child)) {
+      result.push(...extractOptionsFromChildren(child));
+      return;
+    }
+
+    if (React.isValidElement(child)) {
+      if (child.type === React.Fragment) {
+        result.push(...extractOptionsFromChildren(child.props?.children));
+        return;
+      }
+
+      if (child.type === 'option') {
+        const optValue = child.props?.value !== undefined ? String(child.props.value) : extractNodeText(child.props?.children);
+        const optLabel = extractNodeText(child.props?.children).trim() || optValue;
+        result.push({
+          label: optLabel,
+          value: optValue,
+          disabled: Boolean(child.props?.disabled),
+        });
+        return;
+      }
+
+      if (child.props?.children) {
+        result.push(...extractOptionsFromChildren(child.props.children));
+      }
+    }
+  });
+
+  return result;
 }
 
 export const Select: React.FC<SelectProps> = ({
@@ -12,38 +67,44 @@ export const Select: React.FC<SelectProps> = ({
   error,
   options,
   children,
+  value,
+  defaultValue,
+  onChange,
+  name,
+  required,
+  disabled,
+  placeholder,
+  size = 'md',
   className = '',
-  ...props
 }) => {
+  const parsedOptions = useMemo<SelectOption[]>(() => {
+    if (options && options.length > 0) return options;
+    return extractOptionsFromChildren(children);
+  }, [options, children]);
+
+  const currentVal = value !== undefined ? String(value) : defaultValue !== undefined ? String(defaultValue) : '';
+
+  const handleCustomChange = (nextValue: string) => {
+    if (!onChange) return;
+    const syntheticEvent = {
+      target: { value: nextValue, name: name || '' },
+      currentTarget: { value: nextValue, name: name || '' },
+    } as unknown as React.ChangeEvent<HTMLSelectElement>;
+    onChange(syntheticEvent);
+  };
+
   return (
-    <div className="w-full">
-      {label && (
-        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
-          {label}
-        </label>
-      )}
-      <div className="relative">
-        <select
-          className={`w-full appearance-none bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 rounded-xl pl-3.5 pr-10 py-2.5 text-xs shadow-2xs hover:border-slate-400 dark:hover:border-slate-700 focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 transition-all cursor-pointer ${className}`}
-          {...props}
-        >
-          {children ? (
-            children
-          ) : (
-            options?.map((opt) => (
-              <option
-                key={opt.value}
-                value={opt.value}
-                className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 py-2"
-              >
-                {opt.label}
-              </option>
-            ))
-          )}
-        </select>
-        <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none transition-transform" />
-      </div>
-      {error && <p className="text-xs text-rose-600 dark:text-rose-500 mt-1 font-medium">{error}</p>}
-    </div>
+    <CustomSelect
+      label={label}
+      value={currentVal}
+      onChange={handleCustomChange}
+      options={parsedOptions}
+      placeholder={placeholder || parsedOptions[0]?.label || 'Select option...'}
+      error={error}
+      required={required}
+      disabled={disabled}
+      size={size}
+      className={className}
+    />
   );
 };
