@@ -16,6 +16,9 @@ import neverbounceRoutes from './routes/neverbounceRoutes.js';
 
 const app = express();
 
+// Trust the first reverse proxy hop (Render / load balancer) so X-Forwarded-For & express-rate-limit resolve client IPs accurately
+app.set('trust proxy', 1);
+
 // Fast Response Payload Compression Middleware (Gzip/Brotli)
 app.use(compression());
 
