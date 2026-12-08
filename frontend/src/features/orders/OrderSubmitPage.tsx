@@ -144,7 +144,6 @@ export const OrderSubmitPage: React.FC = () => {
   const [productsState, setProductsState] = useState<ProductCatalogItem[]>([]);
   const [savingConfig, setSavingConfig] = useState(false);
   const [togglingWorkflowId, setTogglingWorkflowId] = useState<string | null>(null);
-  const [togglingEnvId, setTogglingEnvId] = useState<string | null>(null);
 
   // Dynamic Fixate New Field State
   const [newFixedFieldName, setNewFixedFieldName] = useState<string>('');
@@ -269,35 +268,6 @@ export const OrderSubmitPage: React.FC = () => {
       });
     } finally {
       setTogglingWorkflowId(null);
-    }
-  };
-
-  const handleQuickToggleEnvironment = async (plugin: OrderTypePluginInfo, e?: React.MouseEvent) => {
-    if (e) e.stopPropagation();
-    const nextEnv: 'test' | 'live' = plugin.featureFlags?.environment === 'live' ? 'test' : 'live';
-    setTogglingEnvId(plugin.typeId);
-    try {
-      await api.patch(`/order-types/${plugin.typeId}/fields`, {
-        featureFlags: {
-          ...(plugin.featureFlags || {}),
-          environment: nextEnv,
-        },
-      });
-      const res: any = await api.get('/order-types');
-      const updatedList: OrderTypePluginInfo[] = res.data || [];
-      setOrderTypes(updatedList);
-      if (selectedType && selectedType.typeId === plugin.typeId) {
-        const refreshed = updatedList.find((p) => p.typeId === plugin.typeId);
-        if (refreshed) setSelectedType(refreshed);
-      }
-    } catch (err: any) {
-      setNotice({
-        isOpen: true,
-        title: 'Environment Toggle Error',
-        message: err.message || 'Failed to switch gateway environment.',
-      });
-    } finally {
-      setTogglingEnvId(null);
     }
   };
 
@@ -1035,39 +1005,21 @@ export const OrderSubmitPage: React.FC = () => {
                                 <span className="text-[11px] font-semibold text-brand-400 uppercase tracking-wider">
                                   {plugin.category}
                                 </span>
-                                {plugin.supportsEnvironmentSwitch &&
-                                  (user?.role === 'ADMIN' ? (
-                                    <button
-                                      type="button"
-                                      disabled={togglingEnvId === plugin.typeId}
-                                      onClick={(e) => handleQuickToggleEnvironment(plugin, e)}
-                                      title="Click to switch between Test (staging-api.order360.io) and Live (api.order360.io)"
-                                      className={`px-2.5 py-0.5 rounded-lg text-[10px] font-mono font-bold uppercase border transition-all flex items-center space-x-1 ${
-                                        plugin.featureFlags?.environment === 'live'
-                                          ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/25'
-                                          : 'bg-amber-500/15 text-amber-400 border-amber-500/30 hover:bg-amber-500/25'
-                                      }`}
-                                    >
-                                      <FlaskConical className="w-3 h-3" />
-                                      <span>
-                                        {togglingEnvId === plugin.typeId
-                                          ? 'SWITCHING...'
-                                          : plugin.featureFlags?.environment === 'live'
-                                          ? 'LIVE API (Switch to Test)'
-                                          : 'TEST / STAGING (Switch to Live)'}
-                                      </span>
-                                    </button>
-                                  ) : (
-                                    <span
-                                      className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase border ${
-                                        plugin.featureFlags?.environment === 'live'
-                                          ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
-                                          : 'bg-amber-500/10 text-amber-400 border-amber-500/25'
-                                      }`}
-                                    >
+                                {plugin.supportsEnvironmentSwitch && (
+                                  <span
+                                    title="Managed in Manage Form & Settings -> Features & Controls"
+                                    className={`px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold uppercase border inline-flex items-center space-x-1 ${
+                                      plugin.featureFlags?.environment === 'live'
+                                        ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
+                                        : 'bg-amber-500/10 text-amber-400 border-amber-500/25'
+                                    }`}
+                                  >
+                                    <FlaskConical className="w-3 h-3" />
+                                    <span>
                                       {plugin.featureFlags?.environment === 'live' ? 'LIVE API' : 'TEST / STAGING'}
                                     </span>
-                                  ))}
+                                  </span>
+                                )}
                               </div>
                               <h3 className="text-base font-bold text-slate-900 dark:text-white mt-0.5 group-hover:text-brand-500 transition-colors">
                                 {plugin.name}
@@ -1290,7 +1242,7 @@ export const OrderSubmitPage: React.FC = () => {
         <Card title={selectedType.name} subtitle={selectedType.description}>
           {selectedType.supportsEnvironmentSwitch && (
             <div
-              className={`mb-5 p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs ${
+              className={`mb-5 p-3.5 rounded-xl border flex items-center justify-between gap-3 text-xs ${
                 selectedType.featureFlags?.environment === 'live'
                   ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300'
                   : 'bg-amber-500/10 border-amber-500/25 text-amber-300'
@@ -1309,24 +1261,9 @@ export const OrderSubmitPage: React.FC = () => {
                   </span>
                 </div>
               </div>
-              {user?.role === 'ADMIN' && (
-                <button
-                  type="button"
-                  disabled={togglingEnvId === selectedType.typeId}
-                  onClick={() => handleQuickToggleEnvironment(selectedType)}
-                  className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition-colors self-start sm:self-auto ${
-                    selectedType.featureFlags?.environment === 'live'
-                      ? 'bg-amber-500/20 text-amber-300 border-amber-500/35 hover:bg-amber-500/30'
-                      : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/30'
-                  }`}
-                >
-                  {togglingEnvId === selectedType.typeId
-                    ? 'Switching...'
-                    : selectedType.featureFlags?.environment === 'live'
-                    ? 'Switch to Test / Staging'
-                    : 'Switch to Live Production'}
-                </button>
-              )}
+              <span className="text-[11px] opacity-75 hidden sm:inline">
+                Configured in Admin Settings
+              </span>
             </div>
           )}
 
